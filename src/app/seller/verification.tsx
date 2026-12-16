@@ -1,0 +1,704 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  Alert,
+} from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
+import { File as ExpoFile } from 'expo-file-system';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../lib/auth-context';
+import { theme } from '../../constants/theme';
+
+const BUCKET = 'seller-verification-documents';
+
+type DocumentImage = {
+  uri: string;
+  mimeType: string;
+};
+
+type VerificationStatus = 'pending' | 'approved' | 'rejected';
+
+export default function SellerVerificationScreen() {
+  const { session } = useAuth();
+  const user = session?.user;
+
+  const [front, setFront] = useState<DocumentImage | null>(null);
+  const [back, setBack] = useState<DocumentImage | null>(null);
+  const [selfie, setSelfie] = useState<DocumentImage | null>(null);
+
+  const [fullName, setFullName] = useState('');
+  const [idNumber, setIdNumber] = useState('');
+
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [status, setStatus] = useState<VerificationStatus | null>(null);
+  const [rejectionReason, setRejectionReason] = useState<string | null>(null);
+
+  const [profileName, setProfileName] = useState('');
+
+  const loadVerification = useCallback(async () => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('full_name, seller_verified, account_type')
+        .eq('id', user.id)
+        .maybeSingle();
+
+      if (profile?.account_type !== 'seller') {
+        Alert.alert(
+          'Seller account required',
+          'Please use a seller account to complete verification.'
+        );
+        router.replace('/(tabs)/profile');
+        return;
+      }
+
+      setProfileName(profile?.full_name ?? '');
+      setFullName(profile?.full_name ?? '');
+
+      if (profile?.seller_verified) {
+        setStatus('approved');
+      } else {
+        const { data } = await supabase
+          .from('seller_verifications')
+          .select('status, rejection_reason')
+          .eq('seller_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+
+        if (data) {
+          setStatus(data.status as VerificationStatus);
+          setRejectionReason(data.rejection_reason ?? null);
+        }
+      }
+    } catch (error) {
+      console.error('Seller verification load failed:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    loadVerification();
+  }, [loadVerification]);
+
+  const chooseImage = async (
+    setter: (value: DocumentImage | null) => void,
+    _runOcr?: boolean,
+    _side?: 'front' | 'back'
+  ) => {
+    try {
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
+        Alert.alert(
+          'Permission required',
+          'Allow photo access to select your national ID image.'
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.85,
+      });
+
+      if (result.canceled || !result.assets?.[0]) return;
+
+      const asset = result.assets[0];
+
+      const image = {
+        uri: asset.uri,
+        mimeType: asset.mimeType ?? 'image/jpeg',
+      };
+
+      setter(image);
+    } catch (error) {
+      console.error(error);
+      Alert.alert('Error', 'Could not select the image.');
+    }
+  };
+
+  const captureSelfie = async () => {
+    try {
+      const permission =
+        await ImagePicker.requestCameraPermissionsAsync();
+
+      if (!permission.granted) {
+        Alert.alert(
+          'Camera permission required',
+          'Allow camera access to take your verification selfie.'
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        cameraType: ImagePicker.CameraType.front,
+        allowsEditing: true,
+        quality: 0.85,
+      });
+
+      if (result.canceled || !result.assets?.[0]) return;
+
+      const asset = result.assets[0];
+
+      setSelfie({
+        uri: asset.uri,
+        mimeType: asset.mimeType ?? 'image/jpeg',
+      });
+    } catch (error) {
+      console.error(error);
+      Alert.alert('Camera error', 'Could not capture your selfie.');
+    }
+  };
+
+  const uploadDocument = async (
+    image: DocumentImage,
+    path: string
+  ): Promise<string> => {
+    const localFile = new ExpoFile(image.uri);
+
+    if (!localFile.exists) {
+      throw new Error(
+        'The selected image is no longer available. Please select it again.'
+      );
+    }
+
+    if (!localFile.size || localFile.size <= 0) {
+      throw new Error(
+        'The selected image is empty. Please select it again.'
+      );
+    }
+
+    const uriPath = image.uri.split('?')[0].toLowerCase();
+    const extension = uriPath.split('.').pop() ?? '';
+
+    const allowedMimeTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ];
+
+    const declaredMime = (image.mimeType || '').toLowerCase();
+    const fileMime = (localFile.type || '').toLowerCase();
+
+    let contentType = '';
+
+    if (allowedMimeTypes.includes(declaredMime)) {
+      contentType = declaredMime;
+    } else if (allowedMimeTypes.includes(fileMime)) {
+      contentType = fileMime;
+    } else if (extension === 'jpg' || extension === 'jpeg') {
+      contentType = 'image/jpeg';
+    } else if (extension === 'png') {
+      contentType = 'image/png';
+    } else if (extension === 'webp') {
+      contentType = 'image/webp';
+    }
+
+    if (!contentType) {
+      throw new Error(
+        'Please select a JPEG, PNG or WebP image.'
+      );
+    }
+
+    // Expo File implements Blob. Setting the Blob MIME type ensures
+    // Supabase receives the actual image content type.
+    const imageBlob = localFile.slice(
+      0,
+      localFile.size,
+      contentType
+    );
+
+    const { error } = await supabase.storage
+      .from(BUCKET)
+      .upload(path, imageBlob, {
+        contentType,
+        upsert: false,
+        cacheControl: '3600',
+      });
+
+    if (error) {
+      throw error;
+    }
+
+    return path;
+  };
+
+  const submitVerification = async () => {
+    if (!user) {
+      Alert.alert('Sign in required', 'Please sign in again.');
+      return;
+    }
+
+    if (!front || !back || !selfie) {
+      Alert.alert(
+        'Documents required',
+        'Upload the front and back of your ID and take a selfie.'
+      );
+      return;
+    }
+
+    if (!fullName.trim()) {
+      Alert.alert('Name required', 'Enter your full legal name.');
+      return;
+    }
+
+    const cleanId = idNumber.replace(/\D/g, '');
+
+    if (cleanId.length < 7 || cleanId.length > 9) {
+      Alert.alert(
+        'Invalid ID number',
+        'Enter a valid Kenyan national ID number.'
+      );
+      return;
+    }
+
+    setSubmitting(true);
+
+    const folder = `${user.id}/${Date.now()}`;
+
+    try {
+      const frontPath = await uploadDocument(
+        front,
+        `${folder}/id-front`
+      );
+
+      const backPath = await uploadDocument(
+        back,
+        `${folder}/id-back`
+      );
+
+      const selfiePath = await uploadDocument(
+        selfie,
+        `${folder}/selfie`
+      );
+
+      const { error } = await supabase
+        .from('seller_verifications')
+        .insert({
+          seller_id: user.id,
+          status: 'pending',
+          id_front_path: frontPath,
+          id_back_path: backPath,
+          selfie_path: selfiePath,
+          confirmed_full_name: fullName.trim(),
+          id_number_last4: cleanId.slice(-4),
+          ocr_front_matched: false,
+          ocr_back_matched: false,
+        });
+
+      if (error) throw error;
+
+      setStatus('pending');
+      setRejectionReason(null);
+
+      Alert.alert(
+        'Application submitted',
+        'Your documents have been submitted securely. Your seller account remains unverified until the identity checks are completed.'
+      );
+    } catch (error: any) {
+      console.error('Verification submission failed:', error);
+
+      Alert.alert(
+        'Submission failed',
+        error?.message ??
+          'We could not submit your verification. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const documentCard = (
+    title: string,
+    description: string,
+    image: DocumentImage | null,
+    action: () => void,
+    actionText: string
+  ) => (
+    <View style={styles.documentCard}>
+      <Text style={styles.documentTitle}>{title}</Text>
+      <Text style={styles.documentDescription}>{description}</Text>
+
+      {image ? (
+        <Image source={{ uri: image.uri }} style={styles.preview} />
+      ) : (
+        <View style={styles.placeholder}>
+          <Text style={styles.placeholderText}>No image selected</Text>
+        </View>
+      )}
+
+      <Pressable style={styles.secondaryButton} onPress={action}>
+        <Text style={styles.secondaryButtonText}>{actionText}</Text>
+      </Pressable>
+    </View>
+  );
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.center}>
+        <ActivityIndicator color={theme.colors.orange} size="large" />
+      </SafeAreaView>
+    );
+  }
+
+  if (status === 'approved') {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.statusContent}>
+          <Text style={styles.successTitle}>Seller account verified</Text>
+          <Text style={styles.description}>
+            Your seller verification is approved. You can continue to your
+            seller subscription and start listing products.
+          </Text>
+
+          <Pressable
+            style={styles.primaryButton}
+            onPress={() => router.replace('/seller/subscription')}
+          >
+            <Text style={styles.primaryButtonText}>Continue</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (status === 'pending') {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.statusContent}>
+          <Text style={styles.statusTitle}>Verification submitted</Text>
+          <Text style={styles.description}>
+            Your documents have been received. Your seller account is not
+            verified yet. We will update your status when the identity review
+            is complete.
+          </Text>
+
+          <Pressable
+            style={styles.secondaryButton}
+            onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/profile" as any)}
+          >
+            <Text style={styles.secondaryButtonText}>Go back</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/profile" as any)}>
+          <Text style={styles.backText}>‹ Back</Text>
+        </Pressable>
+
+        <Text style={styles.heading}>Verify your seller account</Text>
+        <Text style={styles.description}>
+          Submit your national ID and a selfie. Your documents are stored
+          privately and are only accessible to authorized verification
+          processes.
+        </Text>
+
+        {status === 'rejected' && (
+          <View style={styles.warningBox}>
+            <Text style={styles.warningTitle}>Previous application rejected</Text>
+            {!!rejectionReason && (
+              <Text style={styles.description}>{rejectionReason}</Text>
+            )}
+            <Text style={styles.description}>
+              You can submit a new application with clearer documents.
+            </Text>
+          </View>
+        )}
+
+        {documentCard(
+          '1. National ID front',
+          'Place the front of your ID in good light and make sure all text is readable.',
+          front,
+          () => chooseImage(setFront, true, 'front'),
+          'Choose ID front'
+        )}
+
+        {documentCard(
+          '2. National ID back',
+          'Upload a clear image of the back of your ID.',
+          back,
+          () => chooseImage(setBack, true, 'back'),
+          'Choose ID back'
+        )}
+
+        {documentCard(
+          '3. Live selfie',
+          'Take a clear selfie of yourself. Avoid sunglasses and face coverings.',
+          selfie,
+          captureSelfie,
+          'Take selfie'
+        )}
+
+        <View style={styles.formSection}>
+          <Text style={styles.sectionTitle}>4. Confirm your details</Text>
+          <Text style={styles.documentDescription}>Enter your details exactly as they appear on your national ID.</Text>
+
+          <Text style={styles.inputLabel}>Full legal name</Text>
+          <TextInput
+            value={fullName}
+            onChangeText={(value) => {
+              setFullName(value);
+            }}
+            placeholder="Name as shown on your ID"
+            placeholderTextColor={theme.colors.muted}
+            style={styles.input}
+            autoCapitalize="words"
+          />
+
+          <Text style={styles.inputLabel}>National ID number</Text>
+          <TextInput
+            value={idNumber}
+            onChangeText={(value) => {
+              setIdNumber(value.replace(/\D/g, '').slice(0, 9));
+            }}
+            placeholder="Enter your ID number"
+            placeholderTextColor={theme.colors.muted}
+            keyboardType="number-pad"
+            style={styles.input}
+            secureTextEntry
+          />
+
+          <Text style={styles.privacyNote}>Your ID number is protected. Only the last four digits are retained in your verification record.</Text>
+        </View>
+
+        <View style={styles.warningBox}>
+          <Text style={styles.warningTitle}>What happens next</Text>
+          <Text style={styles.description}>
+            Submit clear photos of your national ID and a selfie. We will
+            review your information and update your verification status here.
+          </Text>
+        </View>
+
+        <Pressable
+          style={[
+            styles.primaryButton,
+            submitting && styles.disabledButton,
+          ]}
+          onPress={submitVerification}
+          disabled={submitting}
+        >
+          {submitting ? (
+            <ActivityIndicator color="#FFFFFF" />
+          ) : (
+            <Text style={styles.primaryButtonText}>
+              Submit verification
+            </Text>
+          )}
+        </Pressable>
+
+        <Text style={styles.footerNote}>
+          Your information is used only for seller identity verification.
+        </Text>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: theme.colors.background,
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.background,
+  },
+  content: {
+    padding: 20,
+    paddingBottom: 48,
+  },
+  statusContent: {
+    flex: 1,
+    justifyContent: 'center',
+    padding: 24,
+  },
+  backText: {
+    color: theme.colors.orangeDark,
+    fontSize: 16,
+    marginBottom: 20,
+    fontWeight: '600',
+  },
+  heading: {
+    color: theme.colors.text,
+    fontSize: 27,
+    fontWeight: '800',
+    marginBottom: 10,
+  },
+  description: {
+    color: theme.colors.secondary,
+    fontSize: 14,
+    lineHeight: 21,
+    marginBottom: 16,
+  },
+  documentCard: {
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    padding: 15,
+    marginTop: 14,
+  },
+  documentTitle: {
+    color: theme.colors.text,
+    fontWeight: '700',
+    fontSize: 16,
+    marginBottom: 5,
+  },
+  documentDescription: {
+    color: theme.colors.secondary,
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 12,
+  },
+  preview: {
+    width: '100%',
+    height: 190,
+    resizeMode: 'contain',
+    backgroundColor: theme.colors.cream,
+    marginBottom: 12,
+  },
+  placeholder: {
+    height: 110,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.cream,
+    marginBottom: 12,
+  },
+  placeholderText: {
+    color: theme.colors.muted,
+    fontSize: 13,
+  },
+  secondaryButton: {
+    minHeight: 46,
+    borderWidth: 1,
+    borderColor: theme.colors.orange,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    marginTop: 8,
+  },
+  secondaryButtonText: {
+    color: theme.colors.orangeDark,
+    fontWeight: '700',
+  },
+  formSection: {
+    marginTop: 24,
+  },
+  sectionTitle: {
+    color: theme.colors.text,
+    fontSize: 18,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  inputLabel: {
+    color: theme.colors.text,
+    fontWeight: '600',
+    fontSize: 13,
+    marginBottom: 7,
+    marginTop: 13,
+  },
+  input: {
+    height: 49,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
+    paddingHorizontal: 13,
+    color: theme.colors.text,
+    fontSize: 15,
+  },
+  inlineLoading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginVertical: 12,
+  },
+  privacyNote: {
+    color: theme.colors.secondary,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 12,
+  },
+  matchText: {
+    color: theme.colors.green,
+    fontWeight: '700',
+    lineHeight: 22,
+    marginTop: 12,
+  },
+  warningBox: {
+    backgroundColor: theme.colors.cream,
+    padding: 14,
+    marginTop: 20,
+    marginBottom: 16,
+  },
+  warningTitle: {
+    color: theme.colors.text,
+    fontWeight: '800',
+    marginBottom: 7,
+  },
+  primaryButton: {
+    backgroundColor: theme.colors.orange,
+    minHeight: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 22,
+    paddingHorizontal: 16,
+  },
+  primaryButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 15,
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
+  footerNote: {
+    color: theme.colors.muted,
+    fontSize: 12,
+    textAlign: 'center',
+    marginTop: 16,
+  },
+  successTitle: {
+    color: theme.colors.green,
+    fontSize: 24,
+    fontWeight: '800',
+    marginBottom: 12,
+  },
+  statusTitle: {
+    color: theme.colors.text,
+    fontSize: 24,
+    fontWeight: '800',
+    marginBottom: 12,
+  },
+});
