@@ -1,7 +1,4 @@
-﻿# secrets
-.env
-.env.*
-!.env.example
+﻿
 
 # supabase local
 supabase/.temp/
