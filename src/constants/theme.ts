@@ -1,83 +1,61 @@
 export const theme = {
   colors: {
-    // --- dark SnapTube base ---
-    background: '#0E0E10',        // app background (deep charcoal)
-    surface: '#18181B',           // cards / inputs
-    elevated: '#202024',          // elevated cards / sheets
-    elevatedHigh: '#2A2A30',      // highest elevation (menus, hover)
+    // --- light base ---
+    background: '#F7F7F9',
+    surface: '#FFFFFF',
+    elevated: '#FFFFFF',
+    elevatedHigh: '#F2F2F5',
 
-    // --- brand orange (preserved + tuned for dark) ---
-    orange: '#FF7A1A',            // SnapTube-style accent
-    orangeDark: '#FF9A4D',        // lighter on dark for readable text
-    orangeSoft: '#3A2415',        // soft orange fill (dark)
-    orangeTint: '#241710',        // very light orange panel (dark)
+    // --- brand orange ---
+    orange: '#FF7A1A',
+    orangeDark: '#D95E00',      // readable on light
+    orangeSoft: '#FFF1E6',
+    orangeTint: '#FFF8F2',
 
     // --- text ---
-    text: '#FFFFFF',              // primary text
-    secondary: '#B5B5BE',         // secondary text
-    muted: '#7C7C87',             // muted text
-    textDim: '#5A5A63',           // dim labels
+    text: '#141416',
+    secondary: '#5C5C66',
+    muted: '#9A9AA5',
+    textDim: '#B8B8C0',
 
-    // --- lines / dividers ---
-    border: '#2A2A30',
-    hairline: '#1F1F24',
+    // --- lines ---
+    border: '#E8E8EE',
+    hairline: '#F0F0F4',
 
     // --- semantic ---
-    green: '#3DD68C',
-    greenLight: '#12321F',
-    danger: '#FF5A4E',
+    green: '#12A150',
+    greenLight: '#E7F7EE',
+    danger: '#E5484D',
     star: '#F5A623',
-    discount: '#FF5A4E',
-    price: '#FF9A4D',
+    discount: '#E5484D',
+    price: '#D95E00',
 
     // --- media / cards ---
-    card: '#18181B',              // product card surface (white replaced by dark card)
-    imageBg: '#111114',           // media container bg (Kilimall-style pure area)
+    card: '#FFFFFF',
+    imageBg: '#F2F2F5',
     white: '#FFFFFF',
     overlay: 'rgba(0,0,0,0.55)',
-    tabBar: '#121214',
+    tabBar: '#FFFFFF',
     topStrip: '#FF7A1A',
-
-    // --- legacy keys kept for compatibility ---
-    cream: '#241710',
+    cream: '#FFF8F2',
   },
-  spacing: {
-    xs: 4,
-    sm: 8,
-    md: 12,
-    lg: 16,
-    xl: 20,
-    xxl: 28,
-    xxxl: 36,
-  },
-  radius: {
-    sm: 0,
-    md: 0,
-    lg: 0,
-    xl: 0,
-    pill: 30,     // keep pills/chips rounded
-    circle: 999,
-  },
-  layout: {
-    screenPadding: 16,
-    cardGap: 12,
-    cardImageRatio: 1,
-    searchBarHeight: 48,
-  },
+  spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28, xxxl: 36 },
+  radius: { sm: 8, md: 12, lg: 16, xl: 20, pill: 30, circle: 999 },
+  layout: { screenPadding: 16, cardGap: 12, cardImageRatio: 1, searchBarHeight: 48 },
   shadow: {
     card: {
       shadowColor: '#000',
-      shadowOpacity: 0.35,
+      shadowOpacity: 0.06,
       shadowRadius: 10,
       shadowOffset: { width: 0, height: 4 },
-      elevation: 3,
+      elevation: 2,
     },
     sticky: {
       shadowColor: '#000',
-      shadowOpacity: 0.5,
+      shadowOpacity: 0.1,
       shadowRadius: 14,
       shadowOffset: { width: 0, height: 6 },
-      elevation: 6,
+      elevation: 5,
     },
   },
 };

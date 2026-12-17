@@ -1,7 +1,9 @@
-﻿import { useCallback, useEffect, useState } from 'react';
+﻿import { Ionicons } from '@expo/vector-icons';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Platform,
   Pressable,
   ScrollView,
@@ -25,14 +27,12 @@ type Listing = {
   quantity: number;
   fulfillment_method: string;
   status: string;
+  image_url: string | null;
 };
 
 function notify(title: string, message: string) {
-  if (Platform.OS === 'web') {
-    window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
+  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
+  else Alert.alert(title, message);
 }
 
 export default function CheckoutScreen() {
@@ -69,7 +69,17 @@ export default function CheckoutScreen() {
     try {
       const { data: product, error: productError } = await supabase
         .from('listings')
-        .select('id,seller_id,title,price,currency,quantity,fulfillment_method,status')
+        .select(`
+          id,
+          seller_id,
+          title,
+          price,
+          currency,
+          quantity,
+          fulfillment_method,
+          status,
+          listing_media(media_url, media_type, sort_order)
+        `)
         .eq('id', params.id)
         .eq('status', 'active')
         .maybeSingle();
@@ -89,8 +99,23 @@ export default function CheckoutScreen() {
 
       if (buyerError) throw buyerError;
 
+      // First image from listing_media
+      const firstImage = [...(product.listing_media || [])]
+        .filter((m: any) => m.media_type === 'image')
+        .sort((a: any, b: any) => a.sort_order - b.sort_order)[0];
 
-      setListing(product as Listing);
+      setListing({
+        id: product.id,
+        seller_id: product.seller_id,
+        title: product.title,
+        price: product.price,
+        currency: product.currency,
+        quantity: product.quantity,
+        fulfillment_method: product.fulfillment_method,
+        status: product.status,
+        image_url: firstImage?.media_url ?? null,
+      });
+
       setBuyerPhone(buyer?.phone ?? '');
 
       if (product.fulfillment_method === 'pickup') {
@@ -127,7 +152,6 @@ export default function CheckoutScreen() {
     }
 
     const normalizedPhone = buyerPhone.trim().replace(/[\s-]/g, '');
-
     const phoneDigits = normalizedPhone.replace(/^\+/, '');
 
     if (!/^(?:254[17]\d{8}|0[17]\d{8})$/.test(phoneDigits)) {
@@ -137,7 +161,6 @@ export default function CheckoutScreen() {
       );
       return;
     }
-
 
     setSubmitting(true);
 
@@ -179,26 +202,25 @@ export default function CheckoutScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.loading}>
-        <Stack.Screen options={{ title: 'Checkout' }} />
+      <SafeAreaView style={styles.center} edges={['top']}>
+        <Stack.Screen options={{ headerShown: false }} />
         <ActivityIndicator size="large" color={theme.colors.orange} />
         <Text style={styles.loadingText}>Preparing checkout...</Text>
       </SafeAreaView>
     );
   }
 
-
   if (loadError) {
     return (
-      <SafeAreaView style={styles.loading}>
-        <Stack.Screen options={{ title: 'Checkout' }} />
-        <Text style={styles.heading}>Checkout unavailable</Text>
+      <SafeAreaView style={styles.center} edges={['top']}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <Text style={styles.errorTitle}>Checkout unavailable</Text>
         <Text style={styles.loadingText}>{loadError}</Text>
         <Pressable
+          style={styles.errorButton}
           onPress={() => router.replace('/(tabs)')}
-          style={[styles.submitButton, { paddingHorizontal: 24 }]}
         >
-          <Text style={styles.submitText}>Return to Discover</Text>
+          <Text style={styles.errorButtonText}>Return to Discover</Text>
         </Pressable>
       </SafeAreaView>
     );
@@ -207,47 +229,60 @@ export default function CheckoutScreen() {
   if (!listing) return null;
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      <Stack.Screen options={{ title: 'Checkout', headerBackTitle: 'Back' }} />
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <Stack.Screen options={{ headerShown: false }} />
 
-      <ScrollView contentContainerStyle={styles.content}>
+      {/* Header */}
+      <View style={styles.header}>
         <Pressable
-          onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')}
-          style={{
-            alignSelf: 'flex-start',
-            flexDirection: 'row',
-            alignItems: 'center',
-            paddingVertical: 10,
-            paddingHorizontal: 14,
-            marginBottom: 18,
-            borderRadius: 12,
-            backgroundColor: theme.colors.cream,
-          }}
+          onPress={() =>
+            router.canGoBack() ? router.back() : router.replace('/(tabs)')
+          }
+          style={styles.backButton}
+          accessibilityLabel="Go back"
         >
-          <Text style={{
-            color: theme.colors.orangeDark,
-            fontSize: 16,
-            fontWeight: '700',
-          }}>
-            {'‹  Back'}
-          </Text>
+          <Ionicons name="chevron-back" size={22} color={theme.colors.text} />
         </Pressable>
+        <Text style={styles.headerTitle}>Checkout</Text>
+      </View>
 
-        <Text style={styles.heading}>Confirm your order</Text>
-        <Text style={styles.subtitle}>
-          Reserve this item and complete payment directly with the seller.
-        </Text>
-
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
+        {/* Product summary card — with image */}
         <View style={styles.productCard}>
-          <Text style={styles.productTitle}>{listing.title}</Text>
-          <Text style={styles.productPrice}>
-            KSh {Number(listing.price).toLocaleString('en-KE')}
-          </Text>
-          <Text style={styles.stockText}>
-            Available quantity: {listing.quantity}
-          </Text>
+          <View style={styles.productThumb}>
+            {listing.image_url ? (
+              <Image
+                source={{ uri: listing.image_url }}
+                style={styles.productThumbImage}
+                resizeMode="cover"
+              />
+            ) : (
+              <View style={styles.productThumbPlaceholder}>
+                <Ionicons
+                  name="image-outline"
+                  size={28}
+                  color={theme.colors.muted}
+                />
+              </View>
+            )}
+          </View>
+
+          <View style={styles.productInfo}>
+            <Text style={styles.productTitle} numberOfLines={2}>
+              {listing.title}
+            </Text>
+            <Text style={styles.productPrice}>
+              KSh {Number(listing.price).toLocaleString('en-KE')}
+            </Text>
+            <Text style={styles.stockText}>{listing.quantity} available</Text>
+          </View>
         </View>
 
+        {/* Quantity */}
         <Text style={styles.label}>Quantity</Text>
         <TextInput
           value={quantity}
@@ -258,15 +293,13 @@ export default function CheckoutScreen() {
           placeholderTextColor={theme.colors.muted}
         />
 
+        {/* Fulfilment */}
         <Text style={styles.label}>Fulfilment</Text>
         <View style={styles.choiceRow}>
           {listing.fulfillment_method !== 'pickup' && (
             <Pressable
               onPress={() => setFulfillment('delivery')}
-              style={[
-                styles.choice,
-                fulfillment === 'delivery' && styles.choiceActive,
-              ]}
+              style={[styles.choice, fulfillment === 'delivery' && styles.choiceActive]}
             >
               <Text
                 style={[
@@ -282,10 +315,7 @@ export default function CheckoutScreen() {
           {listing.fulfillment_method !== 'delivery' && (
             <Pressable
               onPress={() => setFulfillment('pickup')}
-              style={[
-                styles.choice,
-                fulfillment === 'pickup' && styles.choiceActive,
-              ]}
+              style={[styles.choice, fulfillment === 'pickup' && styles.choiceActive]}
             >
               <Text
                 style={[
@@ -299,6 +329,7 @@ export default function CheckoutScreen() {
           )}
         </View>
 
+        {/* Contact phone */}
         <Text style={styles.label}>Buyer's contact phone number</Text>
         <Text style={styles.phoneHint}>
           Enter the number the seller can use to contact you about this order.
@@ -314,6 +345,7 @@ export default function CheckoutScreen() {
           autoComplete="tel"
         />
 
+        {/* Order total */}
         <View style={styles.totalCard}>
           <Text style={styles.totalLabel}>Order total</Text>
           <Text style={styles.totalAmount}>
@@ -321,6 +353,7 @@ export default function CheckoutScreen() {
           </Text>
         </View>
 
+        {/* How M-Pesa works */}
         <View style={styles.notice}>
           <Text style={styles.noticeTitle}>How M-Pesa payment works</Text>
           <Text style={styles.noticeText}>
@@ -340,185 +373,251 @@ export default function CheckoutScreen() {
           </Text>
         </View>
 
-        <Pressable
-          onPress={placeOrder}
-          disabled={submitting}
-          style={[
-            styles.submitButton,
-            submitting && styles.disabledButton,
-          ]}
-        >
-          {submitting ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={styles.submitText}>Reserve order · 5 minutes</Text>
-          )}
-        </Pressable>
+        {/* Sticky bottom CTA */}
+        <View style={styles.bottomBar}>
+          <Pressable
+            onPress={placeOrder}
+            disabled={submitting}
+            style={[styles.submitButton, submitting && styles.disabledButton]}
+          >
+            {submitting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.submitText}>Reserve order · 5 minutes</Text>
+            )}
+          </Pressable>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  loading: {
+  container: { flex: 1, backgroundColor: theme.colors.background },
+  center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: theme.colors.background,
+    padding: 25,
   },
   loadingText: {
     marginTop: 12,
     color: theme.colors.secondary,
+    fontSize: 12,
+    textAlign: 'center',
   },
+  errorTitle: {
+    fontSize: 18,
+    fontWeight: '900',
+    color: theme.colors.text,
+    textAlign: 'center',
+  },
+  errorButton: {
+    backgroundColor: theme.colors.orange,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: theme.radius.pill,
+    marginTop: 22,
+  },
+  errorButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+
+  /* Header */
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    backgroundColor: theme.colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.hairline,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    color: theme.colors.text,
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+
   content: {
-    padding: 20,
+    paddingHorizontal: 18,
+    paddingTop: 16,
     paddingBottom: 40,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
   },
-  heading: {
-    fontSize: 25,
+
+  /* Product card — with thumbnail */
+  productCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.xl,
+    padding: 14,
+    marginBottom: 16,
+    ...theme.shadow.card,
+  },
+  productThumb: {
+    width: 84,
+    height: 84,
+    borderRadius: theme.radius.md,
+    overflow: 'hidden',
+    backgroundColor: theme.colors.imageBg,
+  },
+  productThumbImage: { width: '100%', height: '100%' },
+  productThumbPlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.imageBg,
+  },
+  productInfo: { flex: 1, minWidth: 0 },
+  productTitle: {
+    fontSize: 15,
     fontWeight: '800',
     color: theme.colors.text,
-  },
-  subtitle: {
-    fontSize: 14,
-    lineHeight: 21,
-    color: theme.colors.secondary,
-    marginTop: 6,
-    marginBottom: 22,
-  },
-  productCard: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    padding: 18,
-    marginBottom: 22,
-  },
-  productTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: theme.colors.text,
+    lineHeight: 20,
   },
   productPrice: {
-    fontSize: 22,
-    fontWeight: '800',
+    fontSize: 19,
+    fontWeight: '900',
     color: theme.colors.orangeDark,
-    marginTop: 8,
+    marginTop: 6,
   },
   stockText: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: theme.colors.secondary,
-    marginTop: 5,
+    marginTop: 4,
   },
+
+  /* Form */
   label: {
-    fontSize: 14,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: '800',
     color: theme.colors.text,
     marginBottom: 8,
     marginTop: 14,
   },
-  phoneHint: { fontSize: 12, color: theme.colors.secondary, marginTop: -3, marginBottom: 8, lineHeight: 18 },
-  input: {
-    minHeight: 49,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    paddingHorizontal: 14,
-    color: theme.colors.text,
-    fontSize: 15,
+  phoneHint: {
+    fontSize: 12,
+    color: theme.colors.secondary,
+    marginBottom: 8,
+    lineHeight: 18,
+    marginTop: -3,
   },
+  input: {
+    minHeight: 50,
+    borderRadius: theme.radius.md,
+    paddingHorizontal: 14,
+    backgroundColor: theme.colors.surface,
+    color: theme.colors.text,
+    fontSize: 14,
+    borderWidth: 1,
+    borderColor: theme.colors.hairline,
+  },
+
+  /* Fulfilment choice */
   choiceRow: {
     flexDirection: 'row',
     gap: 10,
   },
   choice: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-    padding: 14,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.elevatedHigh,
+    paddingVertical: 12,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'transparent',
   },
   choiceActive: {
+    backgroundColor: theme.colors.orangeSoft,
     borderColor: theme.colors.orange,
-    backgroundColor: theme.colors.cream,
   },
   choiceText: {
     color: theme.colors.secondary,
-    fontWeight: '600',
+    fontWeight: '700',
+    fontSize: 13,
   },
   choiceTextActive: {
     color: theme.colors.orangeDark,
     fontWeight: '800',
   },
+
+  /* Total card */
   totalCard: {
     marginTop: 24,
     paddingVertical: 18,
     paddingHorizontal: 16,
-    backgroundColor: theme.colors.cream,
+    backgroundColor: theme.colors.orangeSoft,
+    borderRadius: theme.radius.lg,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   totalLabel: {
     color: theme.colors.text,
-    fontWeight: '700',
-    fontSize: 15,
+    fontWeight: '800',
+    fontSize: 14,
   },
   totalAmount: {
     color: theme.colors.orangeDark,
-    fontSize: 21,
-    fontWeight: '800',
+    fontSize: 22,
+    fontWeight: '900',
   },
+
+  /* Notice */
   notice: {
     marginTop: 20,
     padding: 16,
     backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderRadius: theme.radius.lg,
     gap: 8,
+    ...theme.shadow.card,
   },
   noticeTitle: {
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '900',
     color: theme.colors.text,
-    marginBottom: 3,
+    marginBottom: 4,
   },
   noticeText: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 19,
     color: theme.colors.secondary,
   },
+
+  /* Bottom bar */
+  bottomBar: {
+    marginTop: 24,
+    paddingTop: 12,
+  },
   submitButton: {
-    marginTop: 22,
     minHeight: 54,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: theme.colors.orange,
+    borderRadius: theme.radius.pill,
+    ...theme.shadow.card,
   },
   submitText: {
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
+    fontSize: 14,
+    fontWeight: '900',
   },
   disabledButton: {
-    opacity: 0.5,
-  },
-  warning: {
-    marginTop: 12,
-    color: theme.colors.danger,
-    fontSize: 13,
-    lineHeight: 19,
+    opacity: 0.55,
   },
 });
-
-
-
-
-
-
-
-

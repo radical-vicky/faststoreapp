@@ -1,25 +1,83 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import {
-  ScrollView,
-  View,
-  Text,
+  Image,
   Pressable,
+  ScrollView,
   StyleSheet,
+  Text,
+  View,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, type Href } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { theme } from '../../constants/theme';
 
 const categories = [
-  { name: 'Electronics', description: 'Phones, computers and gadgets', count: 'Electronics', icon: 'phone-portrait-outline' as const },
-  { name: 'Furniture', description: 'Sofas, beds, tables and chairs', count: 'Furniture', icon: 'bed-outline' as const },
-  { name: 'Home & Living', description: 'Household items and decor', count: 'Home', icon: 'home-outline' as const },
-  { name: 'Fashion', description: 'Clothing, shoes and accessories', count: 'Fashion', icon: 'shirt-outline' as const },
-  { name: 'Vehicles', description: 'Cars, motorcycles and parts', count: 'Vehicles', icon: 'car-sport-outline' as const },
-  { name: 'Property', description: 'Houses, land and rentals', count: 'Property', icon: 'business-outline' as const },
-  { name: 'Appliances', description: 'Kitchen and home appliances', count: 'Appliances', icon: 'tv-outline' as const },
+  {
+    name: 'Furniture',
+    description: 'Sofas, beds, tables and chairs',
+    count: 'Furniture',
+    icon: 'bed-outline' as const,
+    tint: '#FFF1E6',
+    image: 'https://images.unsplash.com/photo-1555041469-a586c61ea9bc?w=400&q=80',
+  },
+  {
+    name: 'Electronics',
+    description: 'Phones, computers and gadgets',
+    count: 'Electronics',
+    icon: 'phone-portrait-outline' as const,
+    tint: '#E8F1FF',
+    image: 'https://images.unsplash.com/photo-1498049794561-7780e7231661?w=400&q=80',
+  },
+  {
+    name: 'Home Appliances',
+    description: 'Kitchen and home appliances',
+    count: 'Appliances',
+    icon: 'tv-outline' as const,
+    tint: '#E9F6FB',
+    image: 'https://images.unsplash.com/photo-1571175443880-49e1d25b2bc5?w=400&q=80',
+  },
+  {
+    name: 'Fashion & Clothing',
+    description: 'Clothing, shoes and accessories',
+    count: 'Fashion',
+    icon: 'shirt-outline' as const,
+    tint: '#FDECF3',
+    image: 'https://images.unsplash.com/photo-1483985988355-763728e1935b?w=400&q=80',
+  },
+  {
+    name: 'Phones & Tablets',
+    description: 'Smartphones and tablets',
+    count: 'Electronics',
+    icon: 'phone-portrait-outline' as const,
+    tint: '#E8F1FF',
+    image: 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=400&q=80',
+  },
+  {
+    name: 'Vehicles',
+    description: 'Cars, motorcycles and parts',
+    count: 'Vehicles',
+    icon: 'car-sport-outline' as const,
+    tint: '#EEF0FF',
+    image: 'https://images.unsplash.com/photo-1503376780353-7e6692767b70?w=400&q=80',
+  },
+  {
+    name: 'Sports & Fitness',
+    description: 'Sports gear and equipment',
+    count: 'Sports',
+    icon: 'bicycle-outline' as const,
+    tint: '#EAF7EF',
+    image: 'https://images.unsplash.com/photo-1517649763962-0c623066013b?w=400&q=80',
+  },
+  {
+    name: 'Home & Living',
+    description: 'Household items and decor',
+    count: 'Home',
+    icon: 'home-outline' as const,
+    tint: '#EAF7EF',
+    image: 'https://images.unsplash.com/photo-1567016432779-094069958ea5?w=400&q=80',
+  },
 ];
 
 export default function CategoriesScreen() {
@@ -27,7 +85,10 @@ export default function CategoriesScreen() {
   const [activeChip, setActiveChip] = useState('All');
 
   const horizontalPadding = 18;
+  const gap = 12;
   const contentWidth = Math.min(width, 960);
+  const tileWidth = (contentWidth - horizontalPadding * 2 - gap) / 2;
+
   const chips = ['All', ...categories.map((c) => c.name)];
 
   const visible = useMemo(() => {
@@ -35,51 +96,29 @@ export default function CategoriesScreen() {
     return categories.filter((c) => c.name === activeChip);
   }, [activeChip]);
 
-  const featured = activeChip === 'All' ? visible.slice(0, 3) : visible;
-  const rest = activeChip === 'All' ? visible.slice(3) : [];
-
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* Dark SnapTube top strip */}
-      <View style={styles.topStrip}>
-        <View style={styles.topStripRow}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.topTitle}>Categories</Text>
-            <Text style={styles.topSubtitle}>
-              Discover what's trending near you
-            </Text>
-          </View>
-
-          <Pressable
-            style={styles.topIconBtn}
-            onPress={() => router.push('/(tabs)' as Href)}
-            accessibilityLabel="Search"
-          >
-            <Ionicons name="search" size={18} color={theme.colors.text} />
-          </Pressable>
-
-          <Pressable
-            style={styles.topIconBtn}
-            onPress={() => router.push('/account/notifications' as Href)}
-            accessibilityLabel="Notifications"
-          >
-            <Ionicons name="notifications-outline" size={18} color={theme.colors.text} />
-          </Pressable>
-        </View>
+      {/* Top bar */}
+      <View style={styles.topBar}>
+        <Pressable
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(tabs)' as Href);
+          }}
+          style={styles.backButton}
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={22} color={theme.colors.text} />
+          <Text style={styles.backText}>Categories</Text>
+        </Pressable>
       </View>
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.container,
-          { paddingHorizontal: horizontalPadding },
-        ]}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Pill tab strip */}
+      {/* Chip strip — on its own white surface bar */}
+      <View style={styles.chipBar}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabStrip}
+          contentContainerStyle={styles.chipStrip}
         >
           {chips.map((chip) => {
             const active = activeChip === chip;
@@ -87,112 +126,53 @@ export default function CategoriesScreen() {
               <Pressable
                 key={chip}
                 onPress={() => setActiveChip(chip)}
-                style={[styles.tab, active && styles.tabActive]}
+                style={[styles.chip, active && styles.chipActive]}
               >
-                <Text style={[styles.tabText, active && styles.tabTextActive]}>
+                <Text
+                  style={[styles.chipText, active && styles.chipTextActive]}
+                  numberOfLines={1}
+                >
                   {chip}
                 </Text>
-                {active && <View style={styles.tabIndicator} />}
               </Pressable>
             );
           })}
         </ScrollView>
+      </View>
 
-        {/* Featured dark media cards */}
-        {featured.length > 0 && (
-          <>
-            <View style={styles.sectionRow}>
-              <Text style={styles.sectionTitle}>
-                {activeChip === 'All' ? 'Featured' : activeChip}
-              </Text>
-              <Text style={styles.sectionHint}>
-                {visible.length} categories
-              </Text>
-            </View>
-
-            {featured.map((item) => (
-              <Pressable
-                key={item.name}
-                style={styles.featureCard}
-                onPress={() =>
-                  router.push({
-                    pathname: '/',
-                    params: { category: item.count },
-                  } as Href)
-                }
-              >
-                <View style={styles.featureMedia}>
-                  <View style={styles.featureBadge}>
-                    <Ionicons
-                      name={item.icon}
-                      size={30}
-                      color={theme.colors.orange}
-                    />
-                  </View>
-                </View>
-
-                <View style={styles.featureBody}>
-                  <Text style={styles.featureName}>{item.name}</Text>
-                  <Text style={styles.featureDesc} numberOfLines={2}>
-                    {item.description}
-                  </Text>
-
-                  <View style={styles.featureCtaRow}>
-                    <Text style={styles.featureCta}>Browse</Text>
-                    <Ionicons
-                      name="chevron-forward"
-                      size={14}
-                      color={theme.colors.orange}
-                    />
-                  </View>
-                </View>
-              </Pressable>
-            ))}
-          </>
-        )}
-
-        {/* Remaining dark list rows */}
-        {rest.length > 0 && (
-          <>
-            <View style={styles.sectionRow}>
-              <Text style={styles.sectionTitle}>All categories</Text>
-            </View>
-
-            {rest.map((item) => (
-              <Pressable
-                key={item.name}
-                style={styles.row}
-                onPress={() =>
-                  router.push({
-                    pathname: '/',
-                    params: { category: item.count },
-                  } as Href)
-                }
-              >
-                <View style={styles.rowThumb}>
-                  <Ionicons
-                    name={item.icon}
-                    size={22}
-                    color={theme.colors.orange}
-                  />
-                </View>
-
-                <View style={styles.rowDetails}>
-                  <Text style={styles.rowName}>{item.name}</Text>
-                  <Text style={styles.rowDesc} numberOfLines={1}>
-                    {item.description}
-                  </Text>
-                </View>
-
-                <Ionicons
-                  name="chevron-forward"
-                  size={18}
-                  color={theme.colors.muted}
+      {/* 2-column grid */}
+      <ScrollView
+        contentContainerStyle={[
+          styles.container,
+          { paddingHorizontal: horizontalPadding },
+        ]}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.grid, { gap }]}>
+          {visible.map((item) => (
+            <Pressable
+              key={item.name}
+              onPress={() =>
+                router.push({
+                  pathname: '/',
+                  params: { category: item.count },
+                } as Href)
+              }
+              style={[styles.tile, { width: tileWidth }]}
+            >
+              <View style={styles.photoWrap}>
+                <Image
+                  source={{ uri: item.image }}
+                  style={styles.photo}
+                  resizeMode="cover"
                 />
-              </Pressable>
-            ))}
-          </>
-        )}
+              </View>
+              <Text style={styles.label} numberOfLines={2}>
+                {item.name}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
 
         <View style={{ height: 90 }} />
       </ScrollView>
@@ -211,137 +191,102 @@ export default function CategoriesScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.colors.background },
-  topStrip: {
-    backgroundColor: theme.colors.background,
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.hairline,
+
+  /* Top bar */
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 8,
+    backgroundColor: theme.colors.surface,
   },
-  topStripRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  topTitle: {
+  backButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingVertical: 8,
+    paddingRight: 10,
+  },
+  backText: {
     color: theme.colors.text,
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: '900',
     letterSpacing: -0.4,
   },
-  topSubtitle: {
-    color: theme.colors.secondary,
-    fontSize: 11,
-    marginTop: 3,
-  },
-  topIconBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+
+  /* Chip bar — white surface strip that anchors the chip row */
+  chipBar: {
     backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.hairline,
   },
-  container: {
-    paddingTop: 6,
-    paddingBottom: 40,
-    width: '100%',
-    maxWidth: 960,
-    alignSelf: 'center',
+  chipStrip: {
+    gap: 8,
+    paddingHorizontal: 18,
+    paddingTop: 4,
+    paddingBottom: 12,
   },
-  tabStrip: { gap: 8, paddingVertical: 14 },
-  tab: {
+  chip: {
     paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 30,
-    backgroundColor: theme.colors.surface,
+    paddingVertical: 9,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.elevatedHigh,
     borderWidth: 1,
-    borderColor: theme.colors.border,
-    position: 'relative',
+    borderColor: 'transparent',
   },
-  tabActive: {
+  chipActive: {
     backgroundColor: theme.colors.orange,
     borderColor: theme.colors.orange,
   },
-  tabText: { color: theme.colors.secondary, fontSize: 11, fontWeight: '800' },
-  tabTextActive: { color: '#FFFFFF' },
-  tabIndicator: {
-    position: 'absolute',
-    bottom: -6,
-    left: 14,
-    right: 14,
-    height: 3,
-    borderRadius: 2,
-    backgroundColor: theme.colors.orangeDark,
-  },
-  sectionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 10,
-    marginBottom: 12,
-  },
-  sectionTitle: { fontSize: 16, fontWeight: '900', color: theme.colors.text },
-  sectionHint: { fontSize: 11, color: theme.colors.secondary },
-  featureCard: {
-    backgroundColor: theme.colors.card,
-    borderRadius: theme.radius.lg,
-    borderWidth: 1,
-    borderColor: theme.colors.hairline,
-    overflow: 'hidden',
-    marginBottom: 14,
-    ...theme.shadow.card,
-  },
-  featureMedia: {
-    height: 130,
-    backgroundColor: theme.colors.imageBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  featureBadge: {
-    width: 74,
-    height: 74,
-    borderRadius: 37,
-    backgroundColor: theme.colors.elevated,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  featureBody: { padding: 14 },
-  featureName: { color: theme.colors.text, fontSize: 15, fontWeight: '900' },
-  featureDesc: {
+  chipText: {
     color: theme.colors.secondary,
-    fontSize: 11,
-    lineHeight: 16,
-    marginTop: 4,
+    fontSize: 12.5,
+    fontWeight: '700',
   },
-  featureCtaRow: {
+  chipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+
+  /* Grid */
+  container: {
+    width: '100%',
+    maxWidth: 960,
+    alignSelf: 'center',
+    paddingTop: 16,
+    paddingBottom: 40,
+  },
+  grid: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 10,
+    flexWrap: 'wrap',
   },
-  featureCta: { color: theme.colors.orange, fontSize: 12, fontWeight: '900' },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: theme.colors.card,
-    borderRadius: theme.radius.md,
-    borderWidth: 1,
-    borderColor: theme.colors.hairline,
-    padding: 12,
-    marginBottom: 10,
-    ...theme.shadow.card,
+
+  /* Tile — photo + label below, no card chrome */
+  tile: {
+    marginBottom: 4,
   },
-  rowThumb: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
-    backgroundColor: theme.colors.elevated,
-    alignItems: 'center',
-    justifyContent: 'center',
+  photoWrap: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: theme.colors.imageBg,
   },
-  rowDetails: { flex: 1, marginLeft: 12 },
-  rowName: { color: theme.colors.text, fontSize: 14, fontWeight: '800' },
-  rowDesc: { color: theme.colors.secondary, fontSize: 11, marginTop: 3 },
+  photo: {
+    width: '100%',
+    height: '100%',
+  },
+  label: {
+    color: theme.colors.text,
+    fontSize: 13,
+    fontWeight: '800',
+    textAlign: 'center',
+    marginTop: 8,
+    paddingHorizontal: 4,
+  },
+
+  /* FAB */
   fab: {
     position: 'absolute',
     right: 18,

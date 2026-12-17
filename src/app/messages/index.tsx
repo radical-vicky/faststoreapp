@@ -1,7 +1,9 @@
+﻿import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -9,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, type Href } from 'expo-router';
+import { useAuth } from '../../lib/auth-context';
 import { supabase } from '../../lib/supabase';
 import { theme } from '../../constants/theme';
 
@@ -26,35 +29,29 @@ function formatTime(value: string) {
   const now = new Date();
 
   if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString([], {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   }
 
-  return date.toLocaleDateString([], {
-    day: 'numeric',
-    month: 'short',
-  });
+  return date.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
 export default function MessagesInboxScreen() {
+  const { session, isLoading: authLoading } = useAuth();
+  const userId = session?.user?.id;
+
   const [items, setItems] = useState<InboxItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
 
   const loadConversations = useCallback(async () => {
+    if (!userId) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
+
     try {
       setErrorMessage('');
-
-      const { data: authData } = await supabase.auth.getUser();
-      const user = authData.user;
-
-      if (!user) {
-        setItems([]);
-        setLoading(false);
-        return;
-      }
 
       const { data, error } = await supabase
         .from('conversations')
@@ -71,15 +68,17 @@ export default function MessagesInboxScreen() {
         return;
       }
 
-      const listingIds = [...new Set(
-        conversations.map((item) => item.listing_id)
-      )];
+      const listingIds = [
+        ...new Set(conversations.map((item) => item.listing_id)),
+      ];
 
-      const partnerIds = [...new Set(
-        conversations.map((item) =>
-          item.buyer_id === user.id ? item.seller_id : item.buyer_id
-        )
-      )];
+      const partnerIds = [
+        ...new Set(
+          conversations.map((item) =>
+            item.buyer_id === userId ? item.seller_id : item.buyer_id
+          )
+        ),
+      ];
 
       const conversationIds = conversations.map((item) => item.id);
 
@@ -112,13 +111,11 @@ export default function MessagesInboxScreen() {
       const listingMap = new Map(
         (listings || []).map((item: any) => [item.id, item])
       );
-
       const profileMap = new Map(
         (profiles || []).map((item: any) => [item.id, item])
       );
 
       const latestMessageMap = new Map<string, any>();
-
       for (const message of messages || []) {
         if (!latestMessageMap.has(message.conversation_id)) {
           latestMessageMap.set(message.conversation_id, message);
@@ -128,10 +125,9 @@ export default function MessagesInboxScreen() {
       const formatted = conversations.map((conversation) => {
         const listing: any = listingMap.get(conversation.listing_id);
         const partnerId =
-          conversation.buyer_id === user.id
+          conversation.buyer_id === userId
             ? conversation.seller_id
             : conversation.buyer_id;
-
         const profile: any = profileMap.get(partnerId);
         const latest = latestMessageMap.get(conversation.id);
 
@@ -143,8 +139,7 @@ export default function MessagesInboxScreen() {
             ? `${listing.currency || 'KES'} ${Number(listing.price).toLocaleString('en-KE')}`
             : '',
           lastMessage: latest?.body || 'Start your conversation',
-          lastMessageAt:
-            latest?.created_at || conversation.last_message_at,
+          lastMessageAt: latest?.created_at || conversation.last_message_at,
         };
       });
 
@@ -155,13 +150,22 @@ export default function MessagesInboxScreen() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [userId]);
 
   useEffect(() => {
+    if (authLoading) return; // wait for auth to hydrate
     loadConversations();
+  }, [authLoading, loadConversations]);
+
+  useEffect(() => {
+    if (authLoading || !userId) return;
+
+    const channelName = `fast-store-inbox-${userId}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}`;
 
     const channel = supabase
-      .channel('fast-store-inbox')
+      .channel(channelName)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'messages' },
@@ -177,26 +181,68 @@ export default function MessagesInboxScreen() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [loadConversations]);
+  }, [authLoading, userId, loadConversations]);
+
+  if (authLoading) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.center}>
+          <ActivityIndicator color={theme.colors.orange} size="large" />
+          <Text style={styles.muted}>Loading conversations...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!userId) {
+    return (
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <View style={styles.header}>
+          <Pressable
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/(tabs)');
+            }}
+            style={styles.backButton}
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="chevron-back" size={24} color={theme.colors.text} />
+          </Pressable>
+          <Text style={styles.title}>Messages</Text>
+          <View style={{ width: 40 }} />
+        </View>
+
+        <View style={styles.center}>
+          <Text style={styles.emptyTitle}>Sign in to see your messages</Text>
+          <Text style={styles.muted}>
+            Sign in to view your conversations with buyers and sellers.
+          </Text>
+          <Pressable
+            style={styles.primaryButton}
+            onPress={() => router.push('/(auth)/login' as Href)}
+          >
+            <Text style={styles.primaryText}>Sign in</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <Pressable
           onPress={() => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace('/(tabs)');
-            }
+            if (router.canGoBack()) router.back();
+            else router.replace('/(tabs)');
           }}
+          style={styles.backButton}
+          accessibilityLabel="Go back"
         >
-          <Text style={styles.back}>‹ Back</Text>
+          <Ionicons name="chevron-back" size={24} color={theme.colors.text} />
         </Pressable>
-        <Text style={styles.heading}>Messages</Text>
-        <Text style={styles.subtitle}>
-          Your conversations with buyers and sellers.
-        </Text>
+        <Text style={styles.title}>Messages</Text>
+        <View style={{ width: 40 }} />
       </View>
 
       {loading ? (
@@ -230,6 +276,14 @@ export default function MessagesInboxScreen() {
         <ScrollView
           contentContainerStyle={styles.list}
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={false}
+              onRefresh={loadConversations}
+              tintColor={theme.colors.orange}
+              colors={[theme.colors.orange]}
+            />
+          }
         >
           {items.map((item) => (
             <Pressable
@@ -262,16 +316,10 @@ export default function MessagesInboxScreen() {
                   {item.listingTitle}
                 </Text>
 
-                {!!item.productPrice && (
-                  <Text style={styles.price}>{item.productPrice}</Text>
-                )}
-
                 <Text style={styles.message} numberOfLines={1}>
                   {item.lastMessage}
                 </Text>
               </View>
-
-              <Text style={styles.arrow}>›</Text>
             </Pressable>
           ))}
         </ScrollView>
@@ -281,62 +329,59 @@ export default function MessagesInboxScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
+  safe: { flex: 1, backgroundColor: theme.colors.background },
   header: {
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    backgroundColor: theme.colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
+    borderBottomColor: theme.colors.hairline,
   },
-  back: {
-    color: theme.colors.secondary,
-    fontSize: 14,
-    fontWeight: '600',
-    marginBottom: 16,
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heading: {
+  title: {
+    flex: 1,
+    fontSize: 17,
+    fontWeight: '900',
     color: theme.colors.text,
-    fontSize: 27,
-    fontWeight: '800',
-  },
-  subtitle: {
-    color: theme.colors.secondary,
-    fontSize: 13,
-    marginTop: 5,
+    textAlign: 'center',
   },
   list: {
-    paddingHorizontal: 16,
-    paddingBottom: 30,
+    paddingHorizontal: 18,
+    paddingTop: 8,
+    paddingBottom: 40,
+    width: '100%',
+    maxWidth: 760,
+    alignSelf: 'center',
   },
   conversation: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 17,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
+    paddingVertical: 14,
     gap: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.hairline,
   },
   avatar: {
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: '#FFF0E2',
+    backgroundColor: theme.colors.orangeSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarText: {
-    color: theme.colors.orange,
-    fontSize: 19,
-    fontWeight: '800',
+    color: theme.colors.orangeDark,
+    fontSize: 18,
+    fontWeight: '900',
   },
-  conversationBody: {
-    flex: 1,
-    minWidth: 0,
-  },
+  conversationBody: { flex: 1, minWidth: 0 },
   topLine: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -347,69 +392,64 @@ const styles = StyleSheet.create({
     flex: 1,
     color: theme.colors.text,
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   time: {
-    color: theme.colors.secondary,
-    fontSize: 10,
+    color: theme.colors.muted,
+    fontSize: 11,
+    fontWeight: '600',
   },
   product: {
-    color: theme.colors.orange,
+    color: theme.colors.secondary,
     fontSize: 12,
-    fontWeight: '700',
-    marginTop: 4,
-  },
-  price: {
-    color: theme.colors.text,
-    fontSize: 11,
-    marginTop: 2,
+    fontWeight: '600',
+    marginTop: 3,
   },
   message: {
     color: theme.colors.secondary,
-    fontSize: 12,
-    marginTop: 5,
-  },
-  arrow: {
-    color: theme.colors.secondary,
-    fontSize: 24,
+    fontSize: 12.5,
+    marginTop: 3,
   },
   center: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 30,
+    paddingHorizontal: 28,
+    gap: 8,
   },
   emptyTitle: {
     color: theme.colors.text,
-    fontSize: 18,
-    fontWeight: '800',
+    fontSize: 17,
+    fontWeight: '900',
     textAlign: 'center',
   },
   muted: {
     color: theme.colors.secondary,
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 12.5,
+    lineHeight: 19,
     textAlign: 'center',
-    marginTop: 9,
+    marginTop: 6,
+    maxWidth: 320,
   },
   primaryButton: {
-    backgroundColor: theme.colors.orange,
+    marginTop: 16,
     paddingHorizontal: 22,
-    paddingVertical: 14,
-    borderRadius: 8,
-    marginTop: 20,
+    paddingVertical: 13,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.orange,
   },
   primaryText: {
     color: '#FFFFFF',
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   retryButton: {
     padding: 14,
-    marginTop: 12,
+    marginTop: 8,
   },
   retryText: {
-    color: theme.colors.orange,
-    fontWeight: '800',
+    color: theme.colors.orangeDark,
+    fontWeight: '900',
+    fontSize: 13,
   },
 });

@@ -19,15 +19,15 @@ import { supabase } from '../../lib/supabase';
 import { theme } from '../../constants/theme';
 
 const options = [
-  { title: 'Personal information', description: 'Manage your account details', icon: 'person-outline' as const },
-  { title: 'M-Pesa receiving number', description: 'Set where buyers send your payments', icon: 'phone-portrait-outline' as const },
-  { title: 'Seller verification', description: 'Verify your identity to sell', icon: 'shield-checkmark-outline' as const },
-  { title: 'Seller subscription', description: 'Manage your seller plan', icon: 'card-outline' as const },
-  { title: 'My Products', description: 'Manage your product listings', icon: 'pricetags-outline' as const },
-  { title: 'Messages', description: 'Conversations with buyers and sellers', icon: 'chatbubbles-outline' as const },
-  { title: 'Notifications', description: 'Manage your updates', icon: 'notifications-outline' as const },
-  { title: 'Settings', description: 'Security and app preferences', icon: 'settings-outline' as const },
-  { title: 'Help and support', description: 'Get assistance with Fast Store', icon: 'help-buoy-outline' as const },
+  { title: 'Personal information', description: 'Manage your account details', icon: 'person-outline' as const, tint: '#E8F1FF', accent: '#2F6FED' },
+  { title: 'M-Pesa receiving number', description: 'Set where buyers send your payments', icon: 'phone-portrait-outline' as const, tint: '#EAF7EF', accent: '#12A150' },
+  { title: 'Seller verification', description: 'Verify your identity to sell', icon: 'shield-checkmark-outline' as const, tint: '#FFF1E6', accent: '#D95E00' },
+  { title: 'Seller subscription', description: 'Manage your seller plan', icon: 'card-outline' as const, tint: '#EEF0FF', accent: '#4B4FD6' },
+  { title: 'My Products', description: 'Manage your product listings', icon: 'pricetags-outline' as const, tint: '#FDECF3', accent: '#C2255C' },
+  { title: 'Messages', description: 'Conversations with buyers and sellers', icon: 'chatbubbles-outline' as const, tint: '#E9F6FB', accent: '#0E7C99' },
+  { title: 'Notifications', description: 'Manage your updates', icon: 'notifications-outline' as const, tint: '#FFF6E0', accent: '#B7791F' },
+  { title: 'Settings', description: 'Security and app preferences', icon: 'settings-outline' as const, tint: '#F1F1F5', accent: '#5C5C66' },
+  { title: 'Help and support', description: 'Get assistance with Fast Store', icon: 'help-buoy-outline' as const, tint: '#EAF7EF', accent: '#12A150' },
 ];
 
 export default function ProfileScreen() {
@@ -79,6 +79,7 @@ export default function ProfileScreen() {
 
   const role = databaseRole || user?.user_metadata?.account_type || 'buyer';
   const isAdmin = databaseRole === 'admin';
+  const roleLabel = roleLoading ? 'CHECKING...' : `${String(role).toUpperCase()} ACCOUNT`;
 
   const handleSignOut = async () => {
     try {
@@ -106,8 +107,9 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      {/* Header strip */}
+      {/* Header */}
       <View style={styles.header}>
+        <Text style={styles.kicker}>ACCOUNT</Text>
         <Text style={styles.title}>My account</Text>
         <Text style={styles.subtitle}>
           Manage your Fast Store account and seller services.
@@ -118,7 +120,7 @@ export default function ProfileScreen() {
         contentContainerStyle={styles.container}
         showsVerticalScrollIndicator={false}
       >
-        {/* Profile hero card */}
+        {/* Profile hero */}
         <View style={styles.profileCard}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
@@ -135,9 +137,12 @@ export default function ProfileScreen() {
             </Text>
             {user && (
               <View style={styles.rolePill}>
-                <Text style={styles.roleText}>
-                  {roleLoading ? 'CHECKING...' : `${String(role).toUpperCase()} ACCOUNT`}
-                </Text>
+                <Ionicons
+                  name={isAdmin ? 'shield-checkmark' : role === 'seller' ? 'storefront' : 'person'}
+                  size={10}
+                  color={theme.colors.orangeDark}
+                />
+                <Text style={styles.roleText}>{roleLabel}</Text>
               </View>
             )}
           </View>
@@ -145,6 +150,9 @@ export default function ProfileScreen() {
 
         {!user ? (
           <View style={styles.authBox}>
+            <View style={styles.authIconWrap}>
+              <Ionicons name="lock-closed-outline" size={26} color={theme.colors.orangeDark} />
+            </View>
             <Text style={styles.authTitle}>Access your account</Text>
             <Text style={styles.authDescription}>
               Sign in or create an account to manage your marketplace activity.
@@ -155,6 +163,7 @@ export default function ProfileScreen() {
               onPress={() => router.push('/(auth)/login')}
             >
               <Text style={styles.primaryButtonText}>Sign in</Text>
+              <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
             </Pressable>
 
             <Pressable
@@ -169,17 +178,22 @@ export default function ProfileScreen() {
             {isAdmin && (
               <View style={styles.adminPanel}>
                 <View style={styles.adminHeaderRow}>
-                  <Ionicons name="shield-half-outline" size={18} color={theme.colors.orange} />
-                  <Text style={styles.adminTitle}>Administration</Text>
+                  <View style={styles.adminIconWrap}>
+                    <Ionicons name="shield-half-outline" size={18} color={theme.colors.orangeDark} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.adminTitle}>Administration</Text>
+                    <Text style={styles.adminDescription}>
+                      Review seller applications and manage Fast Store.
+                    </Text>
+                  </View>
                 </View>
-                <Text style={styles.adminDescription}>
-                  Review seller applications and manage Fast Store.
-                </Text>
                 <Pressable
                   style={styles.adminButton}
                   onPress={() => router.push('/admin' as Href)}
                 >
                   <Text style={styles.adminButtonText}>Open Admin Dashboard</Text>
+                  <Ionicons name="arrow-forward" size={15} color="#FFFFFF" />
                 </Pressable>
               </View>
             )}
@@ -214,8 +228,8 @@ export default function ProfileScreen() {
                     }
                   }}
                 >
-                  <View style={styles.iconTile}>
-                    <Ionicons name={item.icon} size={18} color={theme.colors.orange} />
+                  <View style={[styles.iconTile, { backgroundColor: item.tint }]}>
+                    <Ionicons name={item.icon} size={19} color={item.accent} />
                   </View>
 
                   <View style={styles.optionDetails}>
@@ -225,11 +239,12 @@ export default function ProfileScreen() {
                     </Text>
                   </View>
 
-                  <Ionicons name="chevron-forward" size={18} color={theme.colors.muted} />
+                  <Ionicons name="chevron-forward" size={18} color={theme.colors.textDim} />
                 </Pressable>
               ))}
 
             <Pressable style={styles.signOutButton} onPress={handleSignOut}>
+              <Ionicons name="log-out-outline" size={16} color={theme.colors.danger} />
               <Text style={styles.signOutText}>Sign out</Text>
             </Pressable>
           </>
@@ -244,15 +259,28 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.colors.background },
   loading: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+
+  /* Header */
   header: {
+    backgroundColor: theme.colors.surface,
     paddingHorizontal: 18,
     paddingTop: 12,
-    paddingBottom: 14,
+    paddingBottom: 16,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.hairline,
+    ...theme.shadow.card,
   },
-  title: { fontSize: 24, fontWeight: '900', color: theme.colors.text, letterSpacing: -0.6 },
+  kicker: {
+    color: theme.colors.orangeDark,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1.5,
+    marginBottom: 2,
+  },
+  title: { fontSize: 26, fontWeight: '900', color: theme.colors.text, letterSpacing: -0.7 },
   subtitle: { color: theme.colors.secondary, fontSize: 12, marginTop: 4 },
+
+  /* Layout */
   container: {
     paddingHorizontal: 18,
     paddingTop: 16,
@@ -261,100 +289,147 @@ const styles = StyleSheet.create({
     maxWidth: 900,
     alignSelf: 'center',
   },
+
+  /* Profile hero */
   profileCard: {
     backgroundColor: theme.colors.card,
-    borderWidth: 1,
-    borderColor: theme.colors.hairline,
-    padding: 16,
+    borderRadius: theme.radius.xl,
+    padding: 18,
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: 20,
     ...theme.shadow.card,
   },
   avatar: {
-    width: 54,
-    height: 54,
+    width: 60,
+    height: 60,
     borderRadius: theme.radius.circle,
     backgroundColor: theme.colors.orange,
     justifyContent: 'center',
     alignItems: 'center',
+    shadowColor: theme.colors.orange,
+    shadowOpacity: 0.3,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 5 },
+    elevation: 4,
   },
-  avatarText: { color: '#FFFFFF', fontSize: 20, fontWeight: '900' },
+  avatarText: { color: '#FFFFFF', fontSize: 22, fontWeight: '900' },
   profileDetails: { marginLeft: 14, flex: 1 },
-  name: { color: theme.colors.text, fontSize: 15, fontWeight: '900' },
-  email: { color: theme.colors.secondary, fontSize: 11, marginTop: 4 },
+  name: { color: theme.colors.text, fontSize: 16, fontWeight: '900', letterSpacing: -0.2 },
+  email: { color: theme.colors.secondary, fontSize: 11.5, marginTop: 4 },
   rolePill: {
     alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     backgroundColor: theme.colors.orangeSoft,
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: theme.radius.pill,
-    marginTop: 7,
+    marginTop: 8,
   },
   roleText: { color: theme.colors.orangeDark, fontSize: 9, fontWeight: '900', letterSpacing: 0.4 },
+
+  /* Auth box */
   authBox: {
-    padding: 18,
+    padding: 22,
     backgroundColor: theme.colors.card,
-    borderWidth: 1,
-    borderColor: theme.colors.hairline,
+    borderRadius: theme.radius.xl,
+    alignItems: 'center',
     ...theme.shadow.card,
   },
-  authTitle: { fontSize: 16, color: theme.colors.text, fontWeight: '900' },
-  authDescription: { fontSize: 12, color: theme.colors.secondary, lineHeight: 18, marginTop: 8 },
+  authIconWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: theme.colors.orangeSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  authTitle: { fontSize: 17, color: theme.colors.text, fontWeight: '900', textAlign: 'center' },
+  authDescription: {
+    fontSize: 12,
+    color: theme.colors.secondary,
+    lineHeight: 18,
+    marginTop: 8,
+    textAlign: 'center',
+  },
   primaryButton: {
     backgroundColor: theme.colors.orange,
-    padding: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 24,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 18,
-    borderRadius: theme.radius.md,
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 20,
+    borderRadius: theme.radius.pill,
+    alignSelf: 'stretch',
+    ...theme.shadow.card,
   },
   primaryButtonText: { color: '#FFFFFF', fontWeight: '900', fontSize: 13 },
   secondaryButton: {
     borderColor: theme.colors.orange,
-    borderWidth: 1,
-    padding: 13,
+    borderWidth: 1.5,
+    paddingVertical: 12,
+    paddingHorizontal: 24,
     alignItems: 'center',
+    justifyContent: 'center',
     marginTop: 10,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.pill,
+    alignSelf: 'stretch',
   },
-  secondaryButtonText: { color: theme.colors.orange, fontWeight: '900', fontSize: 13 },
+  secondaryButtonText: { color: theme.colors.orangeDark, fontWeight: '900', fontSize: 13 },
+
+  /* Section */
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '900',
     color: theme.colors.text,
     marginBottom: 12,
     marginTop: 4,
+    letterSpacing: -0.2,
   },
+
+  /* Options */
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: theme.colors.card,
-    borderWidth: 1,
-    borderColor: theme.colors.hairline,
+    borderRadius: theme.radius.md,
     padding: 12,
-    marginBottom: 9,
+    marginBottom: 10,
     ...theme.shadow.card,
   },
   iconTile: {
-    width: 40,
-    height: 40,
-    backgroundColor: theme.colors.elevated,
+    width: 44,
+    height: 44,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
   optionDetails: { flex: 1 },
-  optionTitle: { color: theme.colors.text, fontSize: 13, fontWeight: '800' },
+  optionTitle: { color: theme.colors.text, fontSize: 13.5, fontWeight: '800' },
   optionDescription: { color: theme.colors.secondary, fontSize: 11, marginTop: 3 },
+
+  /* Sign out */
   signOutButton: {
-    borderWidth: 1,
-    borderColor: theme.colors.danger,
-    padding: 14,
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1.5,
+    borderColor: theme.colors.danger,
+    paddingVertical: 13,
     marginTop: 18,
-    borderRadius: theme.radius.md,
+    borderRadius: theme.radius.pill,
+    backgroundColor: '#FFF5F5',
   },
   signOutText: { color: theme.colors.danger, fontSize: 13, fontWeight: '900' },
+
+  /* Version */
   version: {
     textAlign: 'center',
     fontSize: 9,
@@ -363,23 +438,38 @@ const styles = StyleSheet.create({
     marginTop: 26,
     letterSpacing: 1,
   },
+
+  /* Admin panel */
   adminPanel: {
     backgroundColor: theme.colors.card,
-    borderWidth: 1,
-    borderColor: theme.colors.orange,
+    borderRadius: theme.radius.lg,
     padding: 16,
     marginBottom: 20,
+    borderLeftWidth: 4,
+    borderLeftColor: theme.colors.orange,
     ...theme.shadow.card,
   },
-  adminHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  adminHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  adminIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: theme.colors.orangeSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   adminTitle: { fontSize: 15, fontWeight: '900', color: theme.colors.text },
-  adminDescription: { fontSize: 12, color: theme.colors.secondary, marginTop: 6, lineHeight: 18 },
+  adminDescription: { fontSize: 12, color: theme.colors.secondary, marginTop: 4, lineHeight: 17 },
   adminButton: {
     backgroundColor: theme.colors.orange,
-    padding: 13,
+    paddingVertical: 13,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 14,
-    borderRadius: theme.radius.md,
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 16,
+    borderRadius: theme.radius.pill,
   },
   adminButtonText: { color: '#FFFFFF', fontWeight: '900', fontSize: 13 },
 });

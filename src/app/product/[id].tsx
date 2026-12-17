@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Linking,
   Platform,
   Pressable,
@@ -11,7 +12,6 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { supabase } from '../../lib/supabase';
@@ -48,23 +48,28 @@ type Listing = {
   location_longitude: number | null;
   fulfillment_method: 'delivery' | 'pickup' | 'both';
   created_at: string;
-  categories: {
-    name: string;
-  } | null;
+  categories: { name: string } | null;
   profiles: SellerProfile | null;
   listing_media: ListingMedia[];
 };
 
 function showMessage(title: string, message: string) {
-  if (Platform.OS === 'web') {
-    window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
+  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
+  else Alert.alert(title, message);
 }
 
 function formatPrice(price: number, currency: string) {
   return `${currency || 'KES'} ${Number(price).toLocaleString('en-KE')}`;
+}
+
+function conditionLabel(condition: string) {
+  const labels: Record<string, string> = {
+    new: 'Brand new',
+    like_new: 'Like new',
+    used: 'Used',
+    refurbished: 'Refurbished',
+  };
+  return labels[condition] || condition;
 }
 
 function fulfillmentLabel(method: Listing['fulfillment_method']) {
@@ -76,6 +81,20 @@ function fulfillmentLabel(method: Listing['fulfillment_method']) {
     default:
       return 'Delivery and pickup available';
   }
+}
+
+function timeAgo(value: string) {
+  const then = new Date(value).getTime();
+  if (!then) return '';
+  const seconds = Math.max(0, Math.floor((Date.now() - then) / 1000));
+  if (seconds < 60) return 'Just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(value).toLocaleDateString();
 }
 
 export default function ProductDetailsScreen() {
@@ -95,8 +114,6 @@ export default function ProductDetailsScreen() {
     setLoading(true);
 
     try {
-      // Do not query the private profiles table from this public screen.
-      // Seller details are loaded separately from the safe public view.
       const { data, error } = await supabase
         .from('listings')
         .select(`
@@ -116,9 +133,7 @@ export default function ProductDetailsScreen() {
           location_longitude,
           fulfillment_method,
           created_at,
-          categories (
-            name
-          ),
+          categories (name),
           listing_media (
             id,
             media_type,
@@ -202,29 +217,31 @@ export default function ProductDetailsScreen() {
   const contactSeller = async () => {
     if (!listing) return;
 
+    if (authLoading) {
+      showMessage('Please wait', 'Checking your sign-in status.');
+      return;
+    }
+
+    const userId = session?.user?.id;
+
+    if (!userId) {
+      showMessage(
+        'Sign in required',
+        'Please sign in to contact this seller.'
+      );
+      router.push('/(auth)/login' as Href);
+      return;
+    }
+
+    if (userId === listing.seller_id) {
+      showMessage(
+        'Your listing',
+        'You cannot contact yourself about your own product.'
+      );
+      return;
+    }
+
     try {
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser();
-
-      if (authError) throw authError;
-
-      if (!authData.user) {
-        showMessage(
-          'Sign in required',
-          'Please sign in to contact this seller.'
-        );
-        router.push('/(auth)/login' as Href);
-        return;
-      }
-
-      if (authData.user.id === listing.seller_id) {
-        showMessage(
-          'Your listing',
-          'You cannot contact yourself about your own product.'
-        );
-        return;
-      }
-
       const { data, error } = await (supabase as any).rpc(
         'start_listing_conversation',
         { p_listing_id: listing.id }
@@ -232,7 +249,7 @@ export default function ProductDetailsScreen() {
 
       if (error) throw error;
 
-      if (!data) {
+      if (!data || typeof data !== 'string') {
         throw new Error('Could not start this conversation.');
       }
 
@@ -242,16 +259,17 @@ export default function ProductDetailsScreen() {
       } as Href);
     } catch (error: any) {
       console.error('Contact seller error:', error);
+
       showMessage(
         'Unable to contact seller',
-        error.message || 'Please try again.'
+        error?.message || 'Please try again.'
       );
     }
   };
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.center}>
+      <SafeAreaView style={styles.center} edges={['top']}>
         <ActivityIndicator size="large" color={theme.colors.orange} />
         <Text style={styles.muted}>Loading product...</Text>
       </SafeAreaView>
@@ -260,7 +278,7 @@ export default function ProductDetailsScreen() {
 
   if (!listing) {
     return (
-      <SafeAreaView style={styles.center}>
+      <SafeAreaView style={styles.center} edges={['top']}>
         <Text style={styles.notFoundTitle}>Product unavailable</Text>
         <Text style={styles.muted}>
           This listing may have been removed or is no longer available.
@@ -281,60 +299,43 @@ export default function ProductDetailsScreen() {
     typeof listing.location_latitude === 'number' &&
     typeof listing.location_longitude === 'number';
 
-  const locationText = [
-    listing.specific_location,
-    listing.town,
-    listing.county,
-  ].filter(Boolean).join(', ');
+  const locationText = [listing.town, listing.county].filter(Boolean).join(', ');
+  const isOwner = session?.user?.id === listing.seller_id;
+  const showActions = !authLoading && !isOwner;
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView
-        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
       >
-        <View style={styles.topBar}>
-          <Pressable
-            onPress={() => {
-              if (router.canGoBack()) {
-                router.back();
-              } else {
-                router.replace('/(tabs)');
-              }
-            }}
-            style={styles.backButton}
-          >
-            <View style={styles.backText}><Ionicons name="chevron-back" size={17} color={theme.colors.text} /><Text style={styles.backLabel}>Back</Text></View>
-          </Pressable>
-
-          <Pressable
-            onPress={() => router.push('/messages' as Href)}
-            style={styles.messagesButton}
-          >
-            <Text style={styles.messagesText}>Messages</Text>
-          </Pressable>
-        </View>
-
-        {activeMedia ? (
-          <View style={styles.gallery}>
+        {/* Gallery */}
+        <View style={styles.gallery}>
+          {activeMedia ? (
             <Image
               source={{ uri: activeMedia.media_url }}
               style={styles.mainImage}
-              contentFit="contain"
+              resizeMode="cover"
             />
+          ) : (
+            <View style={styles.noImage}>
+              <Text style={styles.noImageText}>No product image</Text>
+            </View>
+          )}
 
-            {activeMedia.media_type === 'video' && (
-              <View style={styles.videoOverlay}>
-                <Text style={styles.videoOverlayText}>Video preview</Text>
-              </View>
-            )}
-          </View>
-        ) : (
-          <View style={styles.noImage}>
-            <Text style={styles.noImageText}>No product image available</Text>
-          </View>
-        )}
+          <Pressable
+            style={styles.backOverlay}
+            onPress={() => {
+              if (router.canGoBack()) router.back();
+              else router.replace('/(tabs)');
+            }}
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+          </Pressable>
+        </View>
 
+        {/* Thumbnail strip */}
         {listing.listing_media.length > 1 && (
           <ScrollView
             horizontal
@@ -353,53 +354,72 @@ export default function ProductDetailsScreen() {
                 <Image
                   source={{ uri: item.media_url }}
                   style={styles.thumbnailImage}
-                  contentFit="cover"
+                  resizeMode="cover"
                 />
               </Pressable>
             ))}
           </ScrollView>
         )}
 
-        <View style={styles.productInfo}>
-          <Text style={styles.category}>
-            {listing.categories?.name || 'Product'}
-          </Text>
-
+        {/* Product summary */}
+        <View style={styles.summary}>
           <Text style={styles.title}>{listing.title}</Text>
+
+          {listing.profiles?.seller_verified && (
+            <Text style={styles.verifiedText}>Verified Seller</Text>
+          )}
 
           <Text style={styles.price}>
             {formatPrice(listing.price, listing.currency)}
           </Text>
 
-          <View style={styles.tags}>
-            <View style={styles.tag}>
-              <Text style={styles.tagText}>{listing.item_condition}</Text>
-            </View>
+          <Text style={styles.metaText}>
+            {locationText || 'Location not provided'}
+            {'  ·  '}
+            {timeAgo(listing.created_at)}
+          </Text>
+        </View>
 
-            <View style={styles.tag}>
-              <Text style={styles.tagText}>
-                {listing.quantity} available
+        {/* Product details */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Product Details</Text>
+
+          <Text style={styles.description}>{listing.description}</Text>
+
+          <View style={styles.detailRows}>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Condition</Text>
+              <Text style={styles.detailValue}>
+                {conditionLabel(listing.item_condition)}
               </Text>
             </View>
-
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Quantity</Text>
+              <Text style={styles.detailValue}>{listing.quantity}</Text>
+            </View>
+            <View style={styles.detailRow}>
+              <Text style={styles.detailLabel}>Fulfilment</Text>
+              <Text style={styles.detailValue}>
+                {fulfillmentLabel(listing.fulfillment_method)}
+              </Text>
+            </View>
             {listing.negotiable && (
-              <View style={styles.tag}>
-                <Text style={styles.tagText}>Negotiable</Text>
+              <View style={styles.detailRow}>
+                <Text style={styles.detailLabel}>Price</Text>
+                <Text style={styles.detailValue}>Negotiable</Text>
               </View>
             )}
           </View>
         </View>
 
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Product description</Text>
-          <Text style={styles.description}>{listing.description}</Text>
-        </View>
-
+        {/* Location */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Location</Text>
 
           <Text style={styles.location}>
-            {locationText || 'Location not provided'}
+            {[listing.specific_location, listing.town, listing.county]
+              .filter(Boolean)
+              .join(', ') || 'Location not provided'}
           </Text>
 
           <Text style={styles.locationHint}>
@@ -413,29 +433,13 @@ export default function ProductDetailsScreen() {
           )}
         </View>
 
+        {/* Seller */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Delivery and collection</Text>
-
-          <View style={styles.fulfillmentPanel}>
-            <Text style={styles.fulfillmentTitle}>
-              {fulfillmentLabel(listing.fulfillment_method)}
-            </Text>
-            <Text style={styles.fulfillmentDescription}>
-              {session?.user?.id === listing.seller_id
-                ? 'Buyers can contact you to confirm delivery arrangements, collection details and any delivery charges.'
-                : 'Discuss product availability, delivery arrangements, collection details and any delivery charges directly with the seller. Contact the seller if you need clarification.'}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Seller information</Text>
+          <Text style={styles.sectionTitle}>Seller</Text>
 
           <Pressable
-            style={styles.sellerCard}
-            onPress={() =>
-              router.push(`/seller/${listing.seller_id}` as Href)
-            }
+            style={styles.sellerRow}
+            onPress={() => router.push(`/seller/${listing.seller_id}` as Href)}
           >
             <View style={styles.sellerAvatar}>
               <Text style={styles.sellerInitial}>
@@ -445,61 +449,54 @@ export default function ProductDetailsScreen() {
 
             <View style={styles.sellerDetails}>
               <Text style={styles.sellerName}>{sellerName}</Text>
-
               {listing.profiles?.seller_verified && (
-                <Text style={styles.verifiedText}>Verified seller</Text>
+                <Text style={styles.sellerVerifiedText}>Verified Seller</Text>
               )}
-
-              <Text style={styles.sellerLink}>View seller profile</Text>
             </View>
 
-            <Ionicons name="chevron-forward" size={19} color={theme.colors.secondary} />
+            <Ionicons name="chevron-forward" size={18} color={theme.colors.muted} />
           </Pressable>
         </View>
 
+        {/* Payment notice */}
         <View style={styles.paymentNotice}>
           <Text style={styles.paymentNoticeTitle}>Pay the seller directly</Text>
           <Text style={styles.paymentNoticeText}>
-            {session?.user?.id === listing.seller_id
+            {isOwner
               ? 'Buyers arrange payment directly with you. Fast Store does not collect product payments.'
               : 'Discuss the product, availability and collection arrangements directly with the other person. Payments are arranged directly between buyer and seller. Fast Store does not collect product payments.'}
           </Text>
         </View>
 
-        {!authLoading && session?.user?.id !== listing.seller_id ? (
-          <View style={styles.actionGroup}>
-            <Pressable
-              style={styles.primaryButton}
-              onPress={() =>
-                router.push({
-                  pathname: '/checkout/[id]',
-                  params: { id: listing.id },
-                } as Href)
-              }
-            >
-              <Text style={styles.primaryButtonText}>Continue to checkout</Text>
-            </Pressable>
-
-            <Pressable
-              style={styles.contactButton}
-              onPress={contactSeller}
-            >
-              <Text style={styles.contactButtonText}>
-                Contact seller (optional)
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
+        {showActions && <View style={{ height: 110 }} />}
       </ScrollView>
+
+      {/* Sticky bottom actions */}
+      {showActions && (
+        <View style={styles.bottomBar}>
+          <Pressable style={styles.chatButton} onPress={contactSeller}>
+            <Text style={styles.chatButtonText}>Chat Seller</Text>
+          </Pressable>
+
+          <Pressable
+            style={styles.buyButton}
+            onPress={() =>
+              router.push({
+                pathname: '/checkout/[id]',
+                params: { id: listing.id },
+              } as Href)
+            }
+          >
+            <Text style={styles.buyButtonText}>Buy Now</Text>
+          </Pressable>
+        </View>
+      )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
+  container: { flex: 1, backgroundColor: theme.colors.background },
   center: {
     flex: 1,
     backgroundColor: theme.colors.background,
@@ -508,211 +505,175 @@ const styles = StyleSheet.create({
     padding: 25,
   },
   content: {
-    paddingHorizontal: 18,
-    paddingBottom: 40,
+    paddingBottom: 24,
   },
   muted: {
     fontSize: 13,
     lineHeight: 20,
     color: theme.colors.secondary,
-    marginTop: 8,
+    marginTop: 10,
     textAlign: 'center',
+    maxWidth: 300,
   },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  backButton: {
-    paddingVertical: 14,
-  },
-  backLabel: { fontSize: 13, fontWeight: '700', color: theme.colors.text },
-  backText: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  messagesButton: {
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-  },
-  messagesText: {
-    color: theme.colors.orange,
-    fontSize: 13,
-    fontWeight: '800',
-  },
+
+  /* Gallery */
   gallery: {
     width: '100%',
-    height: 330,
-    borderRadius: 10,
-    overflow: 'hidden',
-    backgroundColor: theme.colors.surface,
+    height: 380,
+    backgroundColor: theme.colors.imageBg,
     position: 'relative',
   },
-  mainImage: {
+  mainImage: { width: '100%', height: '100%' },
+  noImage: {
     width: '100%',
     height: '100%',
-  },
-  noImage: {
-    height: 260,
-    borderRadius: 10,
-    backgroundColor: theme.colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  noImageText: {
-    color: theme.colors.secondary,
-    fontSize: 13,
-  },
-  videoOverlay: {
+  noImageText: { color: theme.colors.secondary, fontSize: 13 },
+
+  backOverlay: {
     position: 'absolute',
-    bottom: 12,
-    left: 12,
-    backgroundColor: '#171717',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 5,
+    top: 16,
+    left: 16,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  videoOverlayText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  thumbnailList: {
-    gap: 9,
-    paddingTop: 12,
-  },
+
+  thumbnailList: { gap: 8, padding: 14 },
   thumbnail: {
-    width: 65,
-    height: 65,
-    borderRadius: 7,
+    width: 62,
+    height: 62,
+    borderRadius: 10,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.imageBg,
   },
   thumbnailSelected: {
     borderWidth: 2,
     borderColor: theme.colors.orange,
   },
-  thumbnailImage: {
-    width: '100%',
-    height: '100%',
-  },
-  productInfo: {
-    paddingTop: 22,
-  },
-  category: {
-    color: theme.colors.orange,
-    fontSize: 12,
-    fontWeight: '800',
-    marginBottom: 7,
+  thumbnailImage: { width: '100%', height: '100%' },
+
+  /* Summary */
+  summary: {
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 8,
   },
   title: {
+    fontSize: 22,
+    fontWeight: '900',
     color: theme.colors.text,
-    fontSize: 24,
-    fontWeight: '800',
-    lineHeight: 31,
+    lineHeight: 28,
+    letterSpacing: -0.5,
+  },
+  verifiedText: {
+    color: theme.colors.green,
+    fontSize: 12,
+    fontWeight: '700',
+    marginTop: 6,
   },
   price: {
     color: theme.colors.orange,
-    fontSize: 25,
+    fontSize: 26,
     fontWeight: '900',
-    marginTop: 12,
+    marginTop: 10,
+    letterSpacing: -0.5,
   },
-  tags: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 15,
+  metaText: {
+    fontSize: 12,
+    color: theme.colors.secondary,
+    marginTop: 8,
   },
-  tag: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 5,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-  },
-  tagText: {
-    color: theme.colors.text,
-    fontSize: 11,
-    fontWeight: '600',
-  },
+
+  /* Sections */
   section: {
-    marginTop: 28,
+    paddingHorizontal: 18,
+    paddingTop: 22,
   },
   sectionTitle: {
     color: theme.colors.text,
     fontSize: 16,
-    fontWeight: '800',
-    marginBottom: 11,
+    fontWeight: '900',
+    marginBottom: 10,
   },
   description: {
     color: theme.colors.secondary,
     fontSize: 14,
-    lineHeight: 23,
+    lineHeight: 22,
   },
-  location: {
+
+  /* Detail rows */
+  detailRows: {
+    marginTop: 16,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.hairline,
+  },
+  detailLabel: {
     color: theme.colors.secondary,
+    fontSize: 13,
+  },
+  detailValue: {
+    color: theme.colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+
+  /* Location */
+  location: {
+    color: theme.colors.text,
     fontSize: 14,
-    lineHeight: 21,
+    fontWeight: '600',
+    lineHeight: 20,
   },
   locationHint: {
     color: theme.colors.muted,
-    fontSize: 11,
-    lineHeight: 18,
-    marginTop: 7,
+    fontSize: 11.5,
+    lineHeight: 17,
+    marginTop: 6,
   },
   mapButton: {
     alignSelf: 'flex-start',
-    marginTop: 13,
-    backgroundColor: theme.colors.cream,
-    borderWidth: 1,
-    borderColor: theme.colors.orange,
-    borderRadius: 7,
-    paddingHorizontal: 15,
-    paddingVertical: 11,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.orangeSoft,
   },
   mapButtonText: {
     color: theme.colors.orangeDark,
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
   },
-  fulfillmentPanel: {
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 9,
-    padding: 15,
-  },
-  fulfillmentTitle: {
-    color: theme.colors.text,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  fulfillmentDescription: {
-    color: theme.colors.secondary,
-    fontSize: 12,
-    lineHeight: 19,
-    marginTop: 6,
-  },
-  sellerCard: {
+
+  /* Seller */
+  sellerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: theme.colors.surface,
-    borderRadius: 9,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
+    paddingVertical: 12,
   },
   sellerAvatar: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#FFF0E2',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: theme.colors.orangeSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sellerInitial: {
-    color: theme.colors.orange,
-    fontSize: 19,
-    fontWeight: '800',
+    color: theme.colors.orangeDark,
+    fontSize: 18,
+    fontWeight: '900',
   },
   sellerDetails: {
     flex: 1,
@@ -723,77 +684,90 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
   },
-  verifiedText: {
-    color: '#218653',
-    fontSize: 11,
-    fontWeight: '800',
-    marginTop: 3,
+  sellerVerifiedText: {
+    color: theme.colors.green,
+    fontSize: 11.5,
+    fontWeight: '700',
+    marginTop: 2,
   },
-  sellerLink: {
-    color: theme.colors.secondary,
-    fontSize: 11,
-    marginTop: 4,
-  },
-  sellerArrow: {
-    color: theme.colors.secondary,
-    fontSize: 25,
-  },
+
+  /* Payment notice */
   paymentNotice: {
-    backgroundColor: '#FFF3E8',
-    borderColor: '#F6D9BF',
-    borderWidth: 1,
-    borderRadius: 9,
-    padding: 15,
-    marginTop: 25,
+    marginHorizontal: 18,
+    marginTop: 22,
+    padding: 14,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.orangeSoft,
   },
   paymentNoticeTitle: {
-    color: '#A85412',
+    color: theme.colors.orangeDark,
     fontSize: 13,
-    fontWeight: '800',
-    marginBottom: 5,
+    fontWeight: '900',
+    marginBottom: 4,
   },
   paymentNoticeText: {
-    color: '#754B2C',
-    fontSize: 12,
-    lineHeight: 19,
-  },
-  actionGroup: {
-    marginTop: 22,
-    gap: 10,
-  },
-  contactButton: {
-    minHeight: 43,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 9,
-    backgroundColor: theme.colors.surface,
-  },
-  contactButtonText: {
     color: theme.colors.secondary,
     fontSize: 12,
-    fontWeight: '800',
+    lineHeight: 18,
   },
-  primaryButton: {
-    minHeight: 53,
-    backgroundColor: theme.colors.orange,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 22,
-  },
-  primaryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
+
+  /* Empty / error */
   notFoundTitle: {
     color: theme.colors.text,
     fontSize: 21,
-    fontWeight: '800',
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  primaryButton: {
+    minHeight: 48,
+    backgroundColor: theme.colors.orange,
+    borderRadius: theme.radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 22,
+    paddingHorizontal: 28,
+  },
+  primaryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
+
+  /* Bottom bar */
+  bottomBar: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 16,
+    backgroundColor: theme.colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.hairline,
+  },
+  chatButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 52,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.orangeSoft,
+  },
+  chatButtonText: {
+    color: theme.colors.orangeDark,
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  buyButton: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: 52,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.orange,
+  },
+  buyButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
   },
 });
-
-
-

@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
@@ -12,7 +13,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { useAuth } from '../../lib/auth-context';
 import { supabase } from '../../lib/supabase';
 import { theme } from '../../constants/theme';
 
@@ -25,11 +27,8 @@ type MessageItem = {
 };
 
 function showError(message: string) {
-  if (Platform.OS === 'web') {
-    window.alert(message);
-  } else {
-    Alert.alert('Messaging', message);
-  }
+  if (Platform.OS === 'web') window.alert(message);
+  else Alert.alert('Messaging', message);
 }
 
 function formatMessageTime(value: string) {
@@ -44,10 +43,13 @@ export default function ConversationScreen() {
   const conversationId = Array.isArray(id) ? id[0] : id;
   const isValidConversationId =
     typeof conversationId === 'string' &&
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId);
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+      conversationId
+    );
 
+  const { session, isLoading: authLoading } = useAuth();
+  const userId = session?.user?.id ?? '';
 
-  const [userId, setUserId] = useState('');
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [draft, setDraft] = useState('');
   const [listingTitle, setListingTitle] = useState('Conversation');
@@ -56,39 +58,22 @@ export default function ConversationScreen() {
   const [sending, setSending] = useState(false);
 
   const loadMessages = useCallback(async () => {
-    if (!isValidConversationId) {
+    if (!isValidConversationId || !userId) {
       setLoading(false);
       return;
     }
 
     try {
-      const { data: authData, error: authError } =
-        await supabase.auth.getUser();
-
-      if (authError) throw authError;
-
-      const user = authData.user;
-
-      if (!user) {
-        setUserId('');
-        setMessages([]);
-        setLoading(false);
-        return;
-      }
-
-      setUserId(user.id);
-
-      const { data: conversation, error: conversationError } =
-        await supabase
-          .from('conversations')
-          .select('id, listing_id, buyer_id, seller_id')
-          .eq('id', conversationId)
-          .single();
+      const { data: conversation, error: conversationError } = await supabase
+        .from('conversations')
+        .select('id, listing_id, buyer_id, seller_id')
+        .eq('id', conversationId)
+        .single();
 
       if (conversationError) throw conversationError;
 
       const partnerId =
-        conversation.buyer_id === user.id
+        conversation.buyer_id === userId
           ? conversation.seller_id
           : conversation.buyer_id;
 
@@ -129,23 +114,34 @@ export default function ConversationScreen() {
     } finally {
       setLoading(false);
     }
-  }, [conversationId]);
+  }, [conversationId, userId]);
 
   useEffect(() => {
     if (!isValidConversationId) {
       setLoading(false);
+      if (conversationId) router.replace('/messages');
+      return;
+    }
 
-      if (conversationId) {
-        router.replace('/messages');
-      }
+    if (authLoading) return;
 
+    if (!userId) {
+      setLoading(false);
       return;
     }
 
     loadMessages();
+  }, [authLoading, isValidConversationId, conversationId, userId, loadMessages]);
+
+  useEffect(() => {
+    if (!isValidConversationId || authLoading || !userId) return;
+
+    const channelName = `fast-store-conversation-${conversationId}-${userId}-${Math.random()
+      .toString(36)
+      .slice(2, 8)}`;
 
     const channel = supabase
-      .channel(`fast-store-conversation-${conversationId}`)
+      .channel(channelName)
       .on(
         'postgres_changes',
         {
@@ -161,11 +157,10 @@ export default function ConversationScreen() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [conversationId, loadMessages]);
+  }, [conversationId, userId, authLoading, isValidConversationId, loadMessages]);
 
   const sendMessage = async () => {
     const body = draft.trim();
-
     if (!body || sending || !isValidConversationId) return;
 
     if (!userId) {
@@ -186,7 +181,6 @@ export default function ConversationScreen() {
 
       setDraft('');
       await loadMessages();
-
     } catch (error: any) {
       console.error('Send message error:', error);
       showError(error.message || 'Your message could not be sent.');
@@ -195,9 +189,9 @@ export default function ConversationScreen() {
     }
   };
 
-  if (loading) {
+  if (authLoading || loading) {
     return (
-      <SafeAreaView style={styles.center}>
+      <SafeAreaView style={styles.center} edges={['top']}>
         <ActivityIndicator size="large" color={theme.colors.orange} />
         <Text style={styles.muted}>Opening conversation...</Text>
       </SafeAreaView>
@@ -206,52 +200,49 @@ export default function ConversationScreen() {
 
   if (!userId) {
     return (
-      <SafeAreaView style={styles.center}>
+      <SafeAreaView style={styles.center} edges={['top']}>
         <Text style={styles.heading}>Sign in to continue</Text>
         <Text style={styles.muted}>
           You need to sign in to access your messages.
         </Text>
         <Pressable
-          style={styles.sendButton}
-          onPress={() => router.push('/(auth)/login')}
+          style={styles.signInButton}
+          onPress={() => router.push('/(auth)/login' as Href)}
         >
-          <Text style={styles.sendButtonText}>Sign in</Text>
+          <Text style={styles.signInButtonText}>Sign in</Text>
         </Pressable>
       </SafeAreaView>
     );
   }
 
+  const partnerInitial = partnerName.charAt(0).toUpperCase();
+
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <Pressable
           onPress={() => {
-            if (router.canGoBack()) {
-              router.back();
-            } else {
-              router.replace('/messages');
-            }
+            if (router.canGoBack()) router.back();
+            else router.replace('/messages');
           }}
-          style={styles.backButton}
+          style={styles.headerButton}
+          accessibilityLabel="Go back"
         >
-          <Text style={styles.backText}>‹</Text>
+          <Ionicons name="chevron-back" size={24} color={theme.colors.text} />
         </Pressable>
 
+        <View style={styles.avatar}>
+          <Text style={styles.avatarInitials}>{partnerInitial}</Text>
+        </View>
+
         <View style={styles.headerText}>
-          <Text style={styles.partner} numberOfLines={1}>
+          <Text style={styles.partnerName} numberOfLines={1}>
             {partnerName}
           </Text>
-          <Text style={styles.listing} numberOfLines={1}>
+          <Text style={styles.listingName} numberOfLines={1}>
             {listingTitle}
           </Text>
         </View>
-
-        <Pressable
-          onPress={() => router.push('/messages')}
-          style={styles.inboxButton}
-        >
-          <Text style={styles.inboxText}>Inbox</Text>
-        </Pressable>
       </View>
 
       <KeyboardAvoidingView
@@ -265,20 +256,11 @@ export default function ConversationScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.notice}>
-            <Text style={styles.noticeTitle}>Fast Store conversation</Text>
-            <Text style={styles.noticeText}>
-              Discuss the product, availability and collection arrangements
-              directly with the other person. Payments are arranged directly
-              between buyer and seller.
-            </Text>
-          </View>
-
           {messages.length === 0 ? (
-            <View style={styles.emptyMessages}>
+            <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>Start the conversation</Text>
               <Text style={styles.muted}>
-                Send a message to discuss this product.
+                Send a message to discuss this product with {partnerName}.
               </Text>
             </View>
           ) : (
@@ -300,23 +282,16 @@ export default function ConversationScreen() {
                     ]}
                   >
                     <Text
-                      style={[
-                        styles.bubbleText,
-                        mine && styles.myBubbleText,
-                      ]}
+                      style={[styles.bubbleText, mine && styles.myBubbleText]}
                     >
                       {message.body}
                     </Text>
-
-                    <Text
-                      style={[
-                        styles.messageTime,
-                        mine && styles.myMessageTime,
-                      ]}
-                    >
-                      {formatMessageTime(message.created_at)}
-                    </Text>
                   </View>
+                  <Text
+                    style={[styles.messageTime, mine && styles.myMessageTime]}
+                  >
+                    {formatMessageTime(message.created_at)}
+                  </Text>
                 </View>
               );
             })
@@ -327,8 +302,8 @@ export default function ConversationScreen() {
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder="Write a message..."
-            placeholderTextColor={theme.colors.secondary}
+            placeholder="Type a message..."
+            placeholderTextColor={theme.colors.muted}
             style={styles.input}
             multiline
             maxLength={5000}
@@ -343,10 +318,13 @@ export default function ConversationScreen() {
               styles.sendButton,
               (!draft.trim() || sending) && styles.sendDisabled,
             ]}
+            accessibilityLabel="Send message"
           >
-            <Text style={styles.sendButtonText}>
-              {sending ? 'Sending' : 'Send'}
-            </Text>
+            {sending ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Ionicons name="arrow-up" size={20} color="#FFFFFF" />
+            )}
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -355,178 +333,129 @@ export default function ConversationScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
-  },
-  flex: {
-    flex: 1,
-  },
+  container: { flex: 1, backgroundColor: theme.colors.background },
+  flex: { flex: 1 },
   header: {
-    minHeight: 68,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 15,
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    backgroundColor: theme.colors.surface,
     borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-    gap: 12,
+    borderBottomColor: theme.colors.hairline,
+    gap: 4,
   },
-  backButton: {
-    width: 30,
+  headerButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  backText: {
-    color: theme.colors.text,
-    fontSize: 31,
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: theme.colors.orangeSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  headerText: {
-    flex: 1,
+  avatarInitials: {
+    color: theme.colors.orangeDark,
+    fontSize: 16,
+    fontWeight: '900',
   },
-  partner: {
-    color: theme.colors.text,
+  headerText: { flex: 1, marginLeft: 8, minWidth: 0 },
+  partnerName: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: '900',
+    color: theme.colors.text,
   },
-  listing: {
-    color: theme.colors.secondary,
-    fontSize: 11,
-    marginTop: 3,
-  },
-  inboxButton: {
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-  },
-  inboxText: {
-    color: theme.colors.orange,
+  listingName: {
     fontSize: 12,
-    fontWeight: '800',
+    color: theme.colors.secondary,
+    marginTop: 2,
   },
   messagesContent: {
-    paddingHorizontal: 15,
-    paddingTop: 15,
+    paddingHorizontal: 14,
+    paddingTop: 16,
     paddingBottom: 20,
     flexGrow: 1,
   },
-  notice: {
-    backgroundColor: '#FFF3E8',
-    borderColor: '#F6D9BF',
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 13,
-    marginBottom: 20,
-  },
-  noticeTitle: {
-    color: '#A85412',
-    fontSize: 12,
-    fontWeight: '800',
-    marginBottom: 5,
-  },
-  noticeText: {
-    color: '#754B2C',
-    fontSize: 11,
-    lineHeight: 17,
-  },
-  emptyMessages: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 45,
-  },
-  emptyTitle: {
-    color: theme.colors.text,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  muted: {
-    color: theme.colors.secondary,
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 20,
-    marginTop: 8,
-  },
-  messageRow: {
-    width: '100%',
-    flexDirection: 'row',
-    marginBottom: 12,
-  },
-  myMessageRow: {
-    justifyContent: 'flex-end',
-  },
-  theirMessageRow: {
-    justifyContent: 'flex-start',
-  },
+  messageRow: { width: '100%', marginBottom: 12 },
+  myMessageRow: { alignItems: 'flex-end' },
+  theirMessageRow: { alignItems: 'flex-start' },
   bubble: {
-    maxWidth: '84%',
-    paddingHorizontal: 13,
+    maxWidth: '78%',
+    paddingHorizontal: 14,
     paddingVertical: 10,
-    borderRadius: 12,
+    borderRadius: 20,
   },
   myBubble: {
     backgroundColor: theme.colors.orange,
-    borderBottomRightRadius: 3,
+    borderBottomRightRadius: 6,
   },
   theirBubble: {
     backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderBottomLeftRadius: 3,
+    borderBottomLeftRadius: 6,
   },
   bubbleText: {
-    color: theme.colors.text,
-    fontSize: 14,
+    fontSize: 14.5,
     lineHeight: 20,
+    color: theme.colors.text,
   },
-  myBubbleText: {
-    color: '#FFFFFF',
-  },
+  myBubbleText: { color: '#FFFFFF' },
   messageTime: {
-    color: theme.colors.secondary,
-    fontSize: 9,
-    textAlign: 'right',
-    marginTop: 5,
+    fontSize: 10,
+    color: theme.colors.muted,
+    marginTop: 4,
+    marginHorizontal: 4,
   },
-  myMessageTime: {
-    color: '#FFF0E2',
+  myMessageTime: { textAlign: 'right' },
+  emptyState: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 32,
+    paddingVertical: 60,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: theme.colors.text,
+    textAlign: 'center',
   },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingTop: 10,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 12,
+    backgroundColor: theme.colors.surface,
     borderTopWidth: 1,
-    borderTopColor: theme.colors.border,
-    backgroundColor: theme.colors.background,
-    gap: 9,
+    borderTopColor: theme.colors.hairline,
+    gap: 8,
   },
   input: {
     flex: 1,
-    minHeight: 45,
+    minHeight: 44,
     maxHeight: 120,
-    backgroundColor: theme.colors.surface,
+    backgroundColor: theme.colors.elevatedHigh,
     color: theme.colors.text,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: 9,
-    paddingHorizontal: 13,
+    borderRadius: 22,
+    paddingHorizontal: 16,
     paddingVertical: 11,
-    fontSize: 14,
+    fontSize: 14.5,
+    lineHeight: 20,
   },
   sendButton: {
-    minHeight: 45,
-    paddingHorizontal: 18,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     backgroundColor: theme.colors.orange,
-    borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sendDisabled: {
-    opacity: 0.45,
-  },
-  sendButtonText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
+  sendDisabled: { opacity: 0.4 },
   center: {
     flex: 1,
     backgroundColor: theme.colors.background,
@@ -535,9 +464,29 @@ const styles = StyleSheet.create({
     padding: 25,
   },
   heading: {
+    fontSize: 20,
+    fontWeight: '900',
     color: theme.colors.text,
-    fontSize: 21,
-    fontWeight: '800',
+    textAlign: 'center',
+  },
+  muted: {
+    fontSize: 13,
+    color: theme.colors.secondary,
+    textAlign: 'center',
+    lineHeight: 20,
+    marginTop: 8,
+    maxWidth: 300,
+  },
+  signInButton: {
+    marginTop: 22,
+    paddingHorizontal: 28,
+    paddingVertical: 12,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.orange,
+  },
+  signInButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '900',
   },
 });
-

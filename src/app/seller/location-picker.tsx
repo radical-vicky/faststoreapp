@@ -1,4 +1,4 @@
-import { setPendingListingLocation } from '../../lib/listing-location-selection';
+import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -13,9 +13,10 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import LocationMap from '../../components/LocationMap';
 import { theme } from '../../constants/theme';
+import { setPendingListingLocation } from '../../lib/listing-location-selection';
 
 const DEFAULT_LATITUDE = -1.286389;
 const DEFAULT_LONGITUDE = 36.817223;
@@ -155,82 +156,121 @@ export default function SellerLocationPickerScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Pressable
+          onPress={() =>
+            router.canGoBack()
+              ? router.back()
+              : router.replace('/(tabs)/sell' as any)
+          }
+          style={styles.backButton}
+          accessibilityLabel="Back"
+        >
+          <Ionicons name="chevron-back" size={22} color={theme.colors.text} />
+        </Pressable>
+        <Text style={styles.headerTitle}>Listing location</Text>
+      </View>
+
       <ScrollView
         contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        <Pressable onPress={() => router.canGoBack() ? router.back() : router.replace("/(tabs)/sell" as any)}>
-          <Text style={styles.back}>‹ Back</Text>
-        </Pressable>
-
-        <Text style={styles.heading}>Listing location</Text>
-
+        {/* Intro */}
         <Text style={styles.subtitle}>
           Detect your current position or move the map marker to the
           approximate public area where your item is located.
         </Text>
 
+        {/* Locate button */}
         <Pressable
           onPress={locateCurrentPosition}
           disabled={locating}
-          style={[
-            styles.locationButton,
-            locating && styles.disabledButton,
-          ]}
+          style={[styles.locationButton, locating && styles.disabledButton]}
         >
           {locating ? (
             <ActivityIndicator color="#FFFFFF" />
           ) : (
-            <Text style={styles.locationButtonText}>
-              Use my current location
-            </Text>
+            <>
+              <Ionicons name="navigate-outline" size={16} color="#FFFFFF" />
+              <Text style={styles.locationButtonText}>
+                Use my current location
+              </Text>
+            </>
           )}
         </Pressable>
 
-        <Text style={styles.locationMessage}>
-          {locationMessage}
-        </Text>
+        {/* Status message */}
+        <View style={styles.messageRow}>
+          <Ionicons
+            name={hasAttemptedLocation ? 'information-circle-outline' : 'locate-outline'}
+            size={13}
+            color={theme.colors.secondary}
+          />
+          <Text style={styles.locationMessage}>{locationMessage}</Text>
+        </View>
 
-        <LocationMap
-          latitude={mapLatitude}
-          longitude={mapLongitude}
-          onLocationChange={selectLocation}
-        />
+        {/* Map */}
+        <View style={styles.mapWrap}>
+          <LocationMap
+            latitude={mapLatitude}
+            longitude={mapLongitude}
+            onLocationChange={selectLocation}
+          />
+        </View>
 
-        <Text style={styles.sectionTitle}>Map coordinates</Text>
-
-        <View style={styles.coordinateRow}>
-          <View style={styles.coordinateField}>
-            <Text style={styles.label}>Latitude</Text>
-            <TextInput
-              value={latitude}
-              onChangeText={setLatitude}
-              keyboardType="decimal-pad"
-              placeholder="-1.286389"
-              placeholderTextColor={theme.colors.muted}
-              style={styles.input}
-            />
+        {/* Coordinates card */}
+        <View style={styles.coordinatesCard}>
+          <View style={styles.sectionHeaderRow}>
+            <View style={styles.sectionIconChip}>
+              <Ionicons name="pin-outline" size={15} color={theme.colors.orangeDark} />
+            </View>
+            <Text style={styles.sectionTitle}>Map coordinates</Text>
           </View>
 
-          <View style={styles.coordinateField}>
-            <Text style={styles.label}>Longitude</Text>
-            <TextInput
-              value={longitude}
-              onChangeText={setLongitude}
-              keyboardType="decimal-pad"
-              placeholder="36.817223"
-              placeholderTextColor={theme.colors.muted}
-              style={styles.input}
-            />
+          <View style={styles.coordinateRow}>
+            <View style={styles.coordinateField}>
+              <Text style={styles.label}>Latitude</Text>
+              <TextInput
+                value={latitude}
+                onChangeText={setLatitude}
+                keyboardType="decimal-pad"
+                placeholder="-1.286389"
+                placeholderTextColor={theme.colors.muted}
+                style={styles.input}
+              />
+            </View>
+
+            <View style={styles.coordinateField}>
+              <Text style={styles.label}>Longitude</Text>
+              <TextInput
+                value={longitude}
+                onChangeText={setLongitude}
+                keyboardType="decimal-pad"
+                placeholder="36.817223"
+                placeholderTextColor={theme.colors.muted}
+                style={styles.input}
+              />
+            </View>
           </View>
         </View>
 
-        <Text style={styles.note}>
-          Your listing uses an approximate public map location. Avoid
-          sharing your private home entrance or exact personal address.
-        </Text>
+        {/* Privacy note */}
+        <View style={styles.notePanel}>
+          <Ionicons name="shield-checkmark-outline" size={14} color={theme.colors.green} />
+          <Text style={styles.note}>
+            Your listing uses an approximate public map location. Avoid
+            sharing your private home entrance or exact personal address.
+          </Text>
+        </View>
 
+        <View style={{ height: 100 }} />
+      </ScrollView>
+
+      {/* Sticky CTA */}
+      <View style={styles.bottomBar}>
         <Pressable
           onPress={confirmLocation}
           style={[
@@ -238,9 +278,10 @@ export default function SellerLocationPickerScreen() {
             !hasValidCoordinates && styles.disabledButton,
           ]}
         >
+          <Ionicons name="checkmark-circle-outline" size={17} color="#FFFFFF" />
           <Text style={styles.confirmText}>Use this location</Text>
         </Pressable>
-      </ScrollView>
+      </View>
     </SafeAreaView>
   );
 }
@@ -250,57 +291,117 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: theme.colors.background,
   },
-  content: {
-    padding: 18,
-    paddingBottom: 36,
+
+  /* Header */
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    backgroundColor: theme.colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.hairline,
   },
-  back: {
-    color: theme.colors.orangeDark,
-    fontSize: 16,
-    fontWeight: '700',
-    marginBottom: 20,
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  heading: {
+  headerTitle: {
     color: theme.colors.text,
-    fontSize: 25,
-    fontWeight: '800',
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+
+  /* Content */
+  content: {
+    paddingHorizontal: 18,
+    paddingTop: 16,
+    paddingBottom: 30,
+    width: '100%',
+    maxWidth: 720,
+    alignSelf: 'center',
   },
   subtitle: {
     color: theme.colors.secondary,
-    fontSize: 14,
-    lineHeight: 21,
-    marginTop: 8,
+    fontSize: 13,
+    lineHeight: 19,
     marginBottom: 18,
   },
+
+  /* Locate button */
   locationButton: {
-    backgroundColor: theme.colors.orange,
-    borderRadius: 9,
-    padding: 15,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 50,
+    gap: 8,
+    backgroundColor: theme.colors.orange,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    minHeight: 52,
+    ...theme.shadow.card,
   },
   locationButtonText: {
     color: '#FFFFFF',
-    fontWeight: '800',
-    fontSize: 15,
-  },
-  locationMessage: {
-    color: theme.colors.secondary,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 9,
-    marginBottom: 14,
+    fontWeight: '900',
+    fontSize: 13.5,
   },
   disabledButton: {
     opacity: 0.5,
   },
+
+  /* Status message row */
+  messageRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 6,
+    marginTop: 12,
+    marginBottom: 14,
+  },
+  locationMessage: {
+    flex: 1,
+    color: theme.colors.secondary,
+    fontSize: 12,
+    lineHeight: 18,
+  },
+
+  /* Map */
+  mapWrap: {
+    marginBottom: 16,
+    borderRadius: theme.radius.xl,
+    overflow: 'hidden',
+  },
+
+  /* Coordinates card */
+  coordinatesCard: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.xl,
+    padding: 16,
+    marginBottom: 14,
+    ...theme.shadow.card,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 12,
+  },
+  sectionIconChip: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: theme.colors.orangeSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   sectionTitle: {
     color: theme.colors.text,
-    fontWeight: '700',
+    fontWeight: '900',
     fontSize: 15,
-    marginTop: 20,
-    marginBottom: 12,
+    letterSpacing: -0.2,
   },
   coordinateRow: {
     flexDirection: 'row',
@@ -310,36 +411,64 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   label: {
-    color: theme.colors.secondary,
-    fontSize: 12,
+    color: theme.colors.text,
+    fontSize: 11,
+    fontWeight: '800',
     marginBottom: 6,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   input: {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
+    minHeight: 52,
+    backgroundColor: theme.colors.elevatedHigh,
     color: theme.colors.text,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 13,
+    borderRadius: theme.radius.lg,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     fontSize: 14,
+    fontWeight: '600',
+  },
+
+  /* Privacy note */
+  notePanel: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    padding: 12,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.greenLight,
   },
   note: {
+    flex: 1,
     color: theme.colors.secondary,
-    fontSize: 12,
-    lineHeight: 19,
-    marginTop: 14,
+    fontSize: 11.5,
+    lineHeight: 17,
+  },
+
+  /* Sticky CTA */
+  bottomBar: {
+    paddingHorizontal: 18,
+    paddingTop: 12,
+    paddingBottom: 20,
+    backgroundColor: theme.colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.hairline,
+    ...theme.shadow.sticky,
   },
   confirmButton: {
-    backgroundColor: theme.colors.orange,
-    borderRadius: 9,
-    padding: 16,
+    flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 22,
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 54,
+    backgroundColor: theme.colors.orange,
+    borderRadius: theme.radius.pill,
+    paddingHorizontal: 16,
+    ...theme.shadow.card,
   },
   confirmText: {
     color: '#FFFFFF',
-    fontWeight: '800',
-    fontSize: 15,
+    fontWeight: '900',
+    fontSize: 14,
   },
 });

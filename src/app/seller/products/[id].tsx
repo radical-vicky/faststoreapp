@@ -1,314 +1,545 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { Ionicons } from '@expo/vector-icons';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Platform, Pressable, ScrollView,
-  StyleSheet, Switch, Text, TextInput, View
+  ActivityIndicator,
+  Alert,
+  Image,
+  Platform,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
 } from 'react-native';
-import { Image } from 'expo-image';
-import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { router, type Href } from 'expo-router';
 import { supabase } from '../../../lib/supabase';
 import { useAuth } from '../../../lib/auth-context';
-import { uploadToCloudinary } from '../../../lib/cloudinary';
 import { theme } from '../../../constants/theme';
 
-type Form={
-  title:string;description:string;price:string;quantity:string;
-  item_condition:string;county:string;town:string;specific_location:string;
-  negotiable:boolean;fulfillment_method:string;
-  location_latitude:number|null;location_longitude:number|null;
+type Status = 'active' | 'pending' | 'rejected' | 'draft' | 'sold' | 'archived';
+type Product = {
+  id: string;
+  title: string;
+  price: number;
+  currency: string;
+  quantity: number;
+  status: Status;
+  rejection_reason: string | null;
+  town: string;
+  county: string;
+  created_at: string;
+  listing_media: { id: string; media_url: string; media_type: string; sort_order: number }[];
 };
-type ExistingMedia={kind:'existing';id:string;media_url:string;media_type:string};
-type NewMedia={kind:'new';asset:ImagePicker.ImagePickerAsset};
-type MediaItem=ExistingMedia|NewMedia;
 
-function message(title:string,text:string) {
-  if(Platform.OS==='web')window.alert(`${title}\n\n${text}`);
-  else Alert.alert(title,text);
+const filters: { label: string; value: Status | 'all' }[] = [
+  { label: 'All', value: 'all' },
+  { label: 'Active', value: 'active' },
+  { label: 'Pending', value: 'pending' },
+  { label: 'Rejected', value: 'rejected' },
+  { label: 'Drafts', value: 'draft' },
+  { label: 'Sold', value: 'sold' },
+  { label: 'Archived', value: 'archived' },
+];
+
+const statusLabel: Record<Status, string> = {
+  active: 'Published',
+  pending: 'Under review',
+  rejected: 'Rejected',
+  draft: 'Draft',
+  sold: 'Sold',
+  archived: 'Archived',
+};
+
+function statusPillStyle(status: Status): { bg: string; fg: string } {
+  switch (status) {
+    case 'active':
+      return { bg: theme.colors.greenLight, fg: theme.colors.green };
+    case 'pending':
+      return { bg: '#FFF1E6', fg: theme.colors.orangeDark };
+    case 'rejected':
+      return { bg: '#FFEDEC', fg: theme.colors.danger };
+    case 'sold':
+      return { bg: '#EEF0FF', fg: '#4B4FD6' };
+    case 'draft':
+    case 'archived':
+    default:
+      return { bg: '#F2F2F5', fg: '#5C5C66' };
+  }
 }
 
-export default function EditSellerProduct() {
-  const {id}=useLocalSearchParams<{id:string}>();
-  const {session}=useAuth();
-  const [form,setForm]=useState<Form>({
-    title:'',description:'',price:'',quantity:'1',item_condition:'used',
-    county:'',town:'',specific_location:'',negotiable:false,
-    fulfillment_method:'both',location_latitude:null,location_longitude:null
-  });
-  const [status,setStatus]=useState('');
-  const [media,setMedia]=useState<MediaItem[]>([]);
-  const [loading,setLoading]=useState(true);
-  const [saving,setSaving]=useState(false);
+function notify(title: string, message: string) {
+  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
+  else Alert.alert(title, message);
+}
 
-  useEffect(()=>{
-    let mounted=true;
-    async function load(){
-      if(!id||!session?.user?.id){setLoading(false);return;}
-      const [{data,error},{data:mediaRows,error:mediaError}]=await Promise.all([
-        supabase.from('listings')
-          .select('id,seller_id,title,description,price,quantity,item_condition,county,town,specific_location,negotiable,fulfillment_method,location_latitude,location_longitude,status')
-          .eq('id',id).eq('seller_id',session.user.id).maybeSingle(),
-        supabase.from('listing_media')
-          .select('id,media_url,media_type,sort_order')
-          .eq('listing_id',id).order('sort_order',{ascending:true})
-      ]);
-      if(!mounted)return;
-      if(error||!data){
-        message('Product unavailable',error?.message||'This product could not be found.');
-        router.replace('/seller/products' as Href);
-      }else if(mediaError){
-        message('Unable to load product media',mediaError.message);
-      }else{
-        setStatus(data.status);
-        setForm({
-          title:data.title,description:data.description,price:String(data.price),
-          quantity:String(data.quantity),item_condition:data.item_condition,
-          county:data.county,town:data.town,specific_location:data.specific_location||'',
-          negotiable:data.negotiable,fulfillment_method:data.fulfillment_method||'both',
-          location_latitude:data.location_latitude,location_longitude:data.location_longitude
-        });
-        setMedia((mediaRows||[]).map((m:any)=>({
-          kind:'existing' as const,id:m.id,media_url:m.media_url,media_type:m.media_type
-        })));
-      }
+export default function SellerProductsScreen() {
+  const { session } = useAuth();
+  const [items, setItems] = useState<Product[]>([]);
+  const [filter, setFilter] = useState<Status | 'all'>('all');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async (refresh = false) => {
+    if (!session?.user?.id) {
+      setItems([]);
       setLoading(false);
+      return;
     }
-    void load();
-    return()=>{mounted=false;};
-  },[id,session?.user?.id]);
+    if (refresh) setRefreshing(true);
+    else setLoading(true);
 
-  const change=(key:keyof Form,value:any)=>setForm(old=>({...old,[key]:value}));
+    const { data, error } = await supabase
+      .from('listings')
+      .select(`
+        id,title,price,currency,quantity,status,rejection_reason,
+        town,county,created_at,
+        listing_media(id,media_url,media_type,sort_order)
+      `)
+      .eq('seller_id', session.user.id)
+      .order('created_at', { ascending: false });
 
-  async function addMedia(){
-    if(media.length>=8){message('Media limit','A product can have up to 8 photos or videos.');return;}
-    const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if(!permission.granted){message('Permission required','Allow photo library access to select product media.');return;}
-    const result=await ImagePicker.launchImageLibraryAsync({
-      mediaTypes:['images','videos'],allowsMultipleSelection:true,
-      selectionLimit:8-media.length,quality:0.85
-    });
-    if(!result.canceled){
-      setMedia(old=>[...old,...result.assets.map(asset=>({kind:'new' as const,asset}))].slice(0,8));
+    if (error) {
+      console.error('My Products load failed:', error);
+      notify('Unable to load products', error.message);
+    } else {
+      setItems((data || []).map((item: any) => ({
+        ...item,
+        listing_media: [...(item.listing_media || [])].sort(
+          (a: any, b: any) => a.sort_order - b.sort_order
+        ),
+      })));
     }
-  }
+    setLoading(false);
+    setRefreshing(false);
+  }, [session?.user?.id]);
 
-  function removeMedia(index:number){
-    setMedia(old=>old.filter((_,i)=>i!==index));
-  }
+  useEffect(() => { load(); }, [load]);
 
-  function moveMedia(index:number,direction:-1|1){
-    setMedia(old=>{
-      const target=index+direction;
-      if(target<0||target>=old.length)return old;
-      const copy=[...old];
-      [copy[index],copy[target]]=[copy[target],copy[index]];
-      return copy;
-    });
-  }
+  const perform = async (item: Product, action: string) => {
+    const messages: Record<string, string> = {
+      archive: 'Remove this published product from public sale?',
+      sold: 'Mark this product as sold?',
+      delete: 'Permanently remove this product? Existing order history will be preserved. Removal is blocked while an order is pending or accepted.',
+      resubmit: 'Send this corrected product for admin review?',
+    };
 
-  async function save(){
-    if(!id||!session?.user?.id)return;
-    if(form.title.trim().length<3||form.title.trim().length>120){
-      message('Check product title','Use between 3 and 120 characters.');return;
-    }
-    if(form.description.trim().length<5||form.description.trim().length>5000){
-      message('Check description','Use between 5 and 5000 characters.');return;
-    }
-    const price=Number(form.price),quantity=Number(form.quantity);
-    if(!Number.isFinite(price)||price<=0||!Number.isInteger(quantity)||quantity<1){
-      message('Check price and quantity','Enter a valid price and a whole-number quantity of at least 1.');return;
-    }
-    if(!form.county.trim()||!form.town.trim()){
-      message('Location required','Enter the county and town.');return;
-    }
-    if(media.length>8){message('Media limit','Keep no more than 8 photos or videos.');return;}
-
-    setSaving(true);
-    try{
-      // This RPC moves edited active/rejected products to pending first.
-      // That enables the existing listing_media RLS rules for media edits.
-      const changes={
-        title:form.title.trim(),description:form.description.trim(),price,quantity,
-        item_condition:form.item_condition,county:form.county.trim(),town:form.town.trim(),
-        specific_location:form.specific_location.trim()||null,
-        negotiable:form.negotiable,fulfillment_method:form.fulfillment_method,
-        location_latitude:form.location_latitude,location_longitude:form.location_longitude
-      };
-      const {error:listingError}=await supabase.rpc('manage_fast_store_listing',{
-        p_listing_id:id,p_action:'update',p_changes:changes
+    const execute = async () => {
+      setBusyId(item.id);
+      const { data, error } = await supabase.rpc('manage_fast_store_listing', {
+        p_listing_id: item.id,
+        p_action: action,
+        p_changes: {},
       });
-      if(listingError)throw listingError;
+      setBusyId(null);
 
-      const keepIds=media.filter((m):m is ExistingMedia=>m.kind==='existing').map(m=>m.id);
-      const removedIds=(await supabase.from('listing_media')
-        .select('id').eq('listing_id',id)).data?.map(x=>x.id)
-        .filter(mediaId=>!keepIds.includes(mediaId))||[];
-
-      if(removedIds.length){
-        const {error}=await supabase.from('listing_media')
-          .delete().eq('listing_id',id).in('id',removedIds);
-        if(error)throw error;
+      if (error) {
+        notify('Action unsuccessful', error.message);
+        return;
       }
+      notify('Product updated', action === 'delete'
+        ? 'The listing has been removed. Existing order history has been preserved.'
+        : `Product status: ${data?.status || 'updated'}.`);
+      await load(true);
+    };
 
-      const orderedIds:string[]=[];
-      for(const item of media){
-        if(item.kind==='existing'){
-          orderedIds.push(item.id);
-        }else{
-          const uploaded=await uploadToCloudinary(item.asset);
-          const {data,error}=await supabase.from('listing_media').insert({
-            listing_id:id,
-            media_type:uploaded.resourceType==='video'?'video':'image',
-            media_url:uploaded.url,
-            sort_order:0
-          }).select('id').single();
-          if(error)throw error;
-          orderedIds.push(data.id);
-        }
-      }
-
-      for(let index=0;index<orderedIds.length;index++){
-        const {error}=await supabase.from('listing_media')
-          .update({sort_order:index}).eq('id',orderedIds[index]).eq('listing_id',id);
-        if(error)throw error;
-      }
-
-      message('Product saved',status==='active'||status==='rejected'
-        ?'Your changes and media have been saved. The product is now awaiting admin review.'
-        :'Your product details and media have been updated.');
-      router.replace('/seller/products' as Href);
-    }catch(error:any){
-      message('Unable to save product',error.message||'Please try again.');
-    }finally{
-      setSaving(false);
+    if (Platform.OS === 'web') {
+      if (window.confirm(messages[action] || 'Continue?')) await execute();
+    } else {
+      Alert.alert('Confirm action', messages[action] || 'Continue?', [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Continue', onPress: () => { void execute(); } },
+      ]);
     }
+  };
+
+  const visible = filter === 'all'
+    ? items
+    : items.filter(item => item.status === filter);
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.center} edges={['top']}>
+        <ActivityIndicator color={theme.colors.orange} size="large" />
+        <Text style={styles.muted}>Loading your products...</Text>
+      </SafeAreaView>
+    );
   }
 
-  if(loading)return <SafeAreaView style={styles.center}><ActivityIndicator color={theme.colors.orange}/></SafeAreaView>;
-
-  const field=(label:string,key:keyof Form,placeholder:string,multiline=false)=>(
-    <View style={styles.field}>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput value={String(form[key]??'')} onChangeText={value=>change(key,value)}
-        placeholder={placeholder} placeholderTextColor={theme.colors.muted}
-        multiline={multiline} style={[styles.input,multiline&&styles.multiline]}/>
-    </View>
-  );
-
-  return(
+  return (
     <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.container}>
-        <Pressable onPress={()=>router.canGoBack()?router.back():router.replace('/seller/products' as Href)}>
-          <Text style={styles.back}>‹  My Products</Text>
+      {/* Header */}
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)/profile' as Href)}
+          style={styles.backButton}
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={22} color={theme.colors.text} />
         </Pressable>
-        <Text style={styles.title}>Edit product</Text>
-        {status==='active'&&<Text style={styles.notice}>Saving changes to a published product sends it back for admin review.</Text>}
-        {status==='rejected'&&<Text style={styles.notice}>Correct the details and media. Saving will send the product for another review.</Text>}
+        <Text style={styles.headerTitle}>My Products</Text>
+      </View>
 
-        {field('Product title','title','Enter product title')}
-        {field('Description','description','Describe your product',true)}
-        {field('Price (KSh)','price','Enter price')}
-        {field('Quantity','quantity','Available quantity')}
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Condition</Text>
-          <View style={styles.choices}>
-            {['new','like_new','used','refurbished'].map(value=>(
-              <Pressable key={value} onPress={()=>change('item_condition',value)}
-                style={[styles.choice,form.item_condition===value&&styles.choiceActive]}>
-                <Text style={[styles.choiceText,form.item_condition===value&&styles.choiceTextActive]}>{value.replace('_',' ')}</Text>
+      <ScrollView
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => load(true)}
+            tintColor={theme.colors.orange}
+            colors={[theme.colors.orange]}
+          />
+        }
+      >
+        {/* Chip filters */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.filters}
+        >
+          {filters.map(f => {
+            const active = filter === f.value;
+            return (
+              <Pressable
+                key={f.value}
+                onPress={() => setFilter(f.value)}
+                style={[styles.filter, active && styles.filterActive]}
+              >
+                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                  {f.label}
+                </Text>
               </Pressable>
-            ))}
+            );
+          })}
+        </ScrollView>
+
+        {visible.length === 0 ? (
+          <View style={styles.empty}>
+            <Text style={styles.emptyTitle}>No products here yet</Text>
+            <Text style={styles.muted}>
+              Products you create will appear here with their current status.
+            </Text>
+            <Pressable
+              style={styles.primary}
+              onPress={() => router.push('/(tabs)/sell' as Href)}
+            >
+              <Text style={styles.primaryText}>Add a product</Text>
+            </Pressable>
           </View>
-        </View>
+        ) : (
+          visible.map(item => {
+            const first = item.listing_media?.[0];
+            const pill = statusPillStyle(item.status);
 
-        {field('County','county','County')}
-        {field('Town','town','Town')}
-        {field('Specific location (optional)','specific_location','Area or landmark')}
+            return (
+              <View key={item.id} style={styles.card}>
+                <View style={styles.cardTop}>
+                  <View style={styles.thumb}>
+                    {first ? (
+                      <Image source={{ uri: first.media_url }} style={styles.thumbImage} />
+                    ) : (
+                      <View style={styles.imagePlaceholder}>
+                        <Text style={styles.thumbInitial}>
+                          {item.title.charAt(0).toUpperCase()}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
 
-        <View style={styles.field}>
-          <Text style={styles.label}>Fulfilment</Text>
-          <View style={styles.choices}>
-            {['delivery','pickup','both'].map(value=>(
-              <Pressable key={value} onPress={()=>change('fulfillment_method',value)}
-                style={[styles.choice,form.fulfillment_method===value&&styles.choiceActive]}>
-                <Text style={[styles.choiceText,form.fulfillment_method===value&&styles.choiceTextActive]}>{value==='both'?'Both':value}</Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
+                  <View style={styles.info}>
+                    <Text style={styles.productTitle} numberOfLines={2}>
+                      {item.title}
+                    </Text>
+                    <Text style={styles.price}>
+                      {item.currency} {Number(item.price).toLocaleString('en-KE')}
+                    </Text>
+                    <Text style={styles.meta}>{item.quantity} available · {item.town}, {item.county}</Text>
+                  </View>
 
-        <View style={styles.switchRow}>
-          <Text style={styles.label}>Price is negotiable</Text>
-          <Switch value={form.negotiable} onValueChange={value=>change('negotiable',value)} trackColor={{true:theme.colors.orange}}/>
-        </View>
+                  <View style={[styles.statusPill, { backgroundColor: pill.bg }]}>
+                    <Text style={[styles.statusText, { color: pill.fg }]}>
+                      {statusLabel[item.status]}
+                    </Text>
+                  </View>
+                </View>
 
-        <View style={styles.mediaHeading}>
-          <View><Text style={styles.mediaTitle}>Product photos and videos</Text><Text style={styles.mediaHint}>{media.length} of 8 selected · First item is the cover</Text></View>
-          <Pressable onPress={addMedia} style={styles.addMedia}><Text style={styles.addMediaText}>Add media</Text></Pressable>
-        </View>
+                {item.status === 'rejected' && !!item.rejection_reason && (
+                  <View style={styles.rejection}>
+                    <Text style={styles.rejectionTitle}>Admin feedback</Text>
+                    <Text style={styles.rejectionText}>{item.rejection_reason}</Text>
+                  </View>
+                )}
 
-        {media.map((item,index)=>{
-          const uri=item.kind==='existing'?item.media_url:item.asset.uri;
-          const isVideo=item.kind==='existing'?item.media_type==='video':item.asset.type==='video';
-          return(
-            <View key={item.kind==='existing'?item.id:`new-${item.asset.uri}`} style={styles.mediaRow}>
-              {isVideo
-                ?<View style={styles.videoPreview}><Text style={styles.videoText}>VIDEO</Text></View>
-                :<Image source={{uri}} style={styles.preview} contentFit="cover"/>}
-              <View style={styles.mediaInfo}>
-                <Text style={styles.mediaName}>{index===0?'Cover media':`Media ${index+1}`}</Text>
-                <Text style={styles.mediaHint}>{isVideo?'Video':'Photo'}</Text>
+                <View style={styles.actions}>
+                  {['draft', 'pending', 'active', 'rejected'].includes(item.status) && (
+                    <Pressable
+                      style={styles.action}
+                      onPress={() => router.push(`/seller/products/${item.id}` as Href)}
+                    >
+                      <Text style={styles.actionText}>Edit</Text>
+                    </Pressable>
+                  )}
+                  {item.status === 'active' && (
+                    <>
+                      <Pressable
+                        style={styles.action}
+                        disabled={busyId === item.id}
+                        onPress={() => perform(item, 'sold')}
+                      >
+                        <Text style={styles.actionText}>Mark sold</Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.action}
+                        disabled={busyId === item.id}
+                        onPress={() => perform(item, 'archive')}
+                      >
+                        <Text style={styles.actionText}>Archive</Text>
+                      </Pressable>
+                    </>
+                  )}
+                  {item.status === 'rejected' && (
+                    <Pressable
+                      style={styles.action}
+                      disabled={busyId === item.id}
+                      onPress={() => perform(item, 'resubmit')}
+                    >
+                      <Text style={styles.actionText}>Resubmit</Text>
+                    </Pressable>
+                  )}
+                  {['draft', 'pending', 'sold', 'archived'].includes(item.status) && (
+                    <Pressable
+                      style={styles.deleteAction}
+                      disabled={busyId === item.id}
+                      onPress={() => perform(item, 'delete')}
+                    >
+                      <Text style={styles.deleteText}>Delete</Text>
+                    </Pressable>
+                  )}
+                  {busyId === item.id && (
+                    <ActivityIndicator size="small" color={theme.colors.orange} />
+                  )}
+                </View>
               </View>
-              <Pressable disabled={index===0} onPress={()=>moveMedia(index,-1)} style={styles.orderButton}><Text style={styles.orderText}>↑</Text></Pressable>
-              <Pressable disabled={index===media.length-1} onPress={()=>moveMedia(index,1)} style={styles.orderButton}><Text style={styles.orderText}>↓</Text></Pressable>
-              <Pressable onPress={()=>removeMedia(index)} style={styles.removeButton}><Text style={styles.removeText}>Remove</Text></Pressable>
-            </View>
-          );
-        })}
-
-        <Text style={styles.mediaNote}>Removing media detaches it from this listing. Previously uploaded originals may remain in Cloudinary storage.</Text>
-        <Pressable disabled={saving} style={[styles.save,saving&&{opacity:0.6}]} onPress={save}>
-          {saving?<ActivityIndicator color="#FFFFFF"/>:<Text style={styles.saveText}>Save product and media</Text>}
-        </Pressable>
+            );
+          })
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-const styles=StyleSheet.create({
-  safe:{flex:1,backgroundColor:theme.colors.background},
-  center:{flex:1,alignItems:'center',justifyContent:'center',backgroundColor:theme.colors.background},
-  container:{padding:18,paddingBottom:45,width:'100%',maxWidth:760,alignSelf:'center'},
-  back:{fontSize:13,fontWeight:'700',color:theme.colors.secondary,paddingVertical:12},
-  title:{fontSize:25,fontWeight:'900',color:theme.colors.text,marginBottom:15},
-  notice:{padding:12,backgroundColor:theme.colors.cream,color:theme.colors.orangeDark,fontSize:12,lineHeight:18,borderRadius:7,marginBottom:15},
-  field:{marginTop:14},
-  label:{fontSize:12,fontWeight:'800',color:theme.colors.text,marginBottom:7},
-  input:{minHeight:45,borderWidth:1,borderColor:theme.colors.border,borderRadius:7,paddingHorizontal:12,color:theme.colors.text,backgroundColor:theme.colors.surface,fontSize:13},
-  multiline:{minHeight:115,textAlignVertical:'top',paddingTop:12},
-  choices:{flexDirection:'row',flexWrap:'wrap',gap:8},
-  choice:{paddingHorizontal:12,paddingVertical:10,borderWidth:1,borderColor:theme.colors.border,borderRadius:7,backgroundColor:theme.colors.surface},
-  choiceActive:{backgroundColor:theme.colors.orange,borderColor:theme.colors.orange},
-  choiceText:{fontSize:11,fontWeight:'700',color:theme.colors.secondary},
-  choiceTextActive:{color:'#FFFFFF'},
-  switchRow:{marginTop:18,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
-  mediaHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:25,marginBottom:10},
-  mediaTitle:{fontSize:14,fontWeight:'900',color:theme.colors.text},
-  mediaHint:{fontSize:10,color:theme.colors.secondary,marginTop:4},
-  addMedia:{backgroundColor:theme.colors.cream,paddingHorizontal:12,paddingVertical:9,borderRadius:6},
-  addMediaText:{fontSize:11,fontWeight:'900',color:theme.colors.orangeDark},
-  mediaRow:{flexDirection:'row',alignItems:'center',gap:7,padding:8,backgroundColor:theme.colors.surface,borderWidth:1,borderColor:theme.colors.border,borderRadius:7,marginBottom:7},
-  preview:{width:58,height:58,borderRadius:5,backgroundColor:theme.colors.cream},
-  videoPreview:{width:58,height:58,borderRadius:5,backgroundColor:theme.colors.cream,alignItems:'center',justifyContent:'center'},
-  videoText:{fontSize:10,fontWeight:'900',color:theme.colors.orangeDark},
-  mediaInfo:{flex:1},
-  mediaName:{fontSize:11,fontWeight:'800',color:theme.colors.text},
-  orderButton:{padding:7,backgroundColor:theme.colors.cream,borderRadius:5},
-  orderText:{fontSize:13,fontWeight:'900',color:theme.colors.orangeDark},
-  removeButton:{padding:7},
-  removeText:{fontSize:10,fontWeight:'800',color:theme.colors.danger},
-  mediaNote:{fontSize:10,lineHeight:16,color:theme.colors.secondary,marginTop:10},
-  save:{minHeight:50,alignItems:'center',justifyContent:'center',backgroundColor:theme.colors.orange,borderRadius:7,marginTop:22},
-  saveText:{fontSize:13,fontWeight:'900',color:'#FFFFFF'}
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: theme.colors.background },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.background,
+    gap: 12,
+  },
+
+  /* Header */
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    backgroundColor: theme.colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.hairline,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    color: theme.colors.text,
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+
+  container: {
+    paddingHorizontal: 18,
+    paddingBottom: 50,
+    width: '100%',
+    maxWidth: 900,
+    alignSelf: 'center',
+  },
+
+  /* Filters */
+  filters: {
+    gap: 8,
+    paddingVertical: 14,
+  },
+  filter: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.elevatedHigh,
+  },
+  filterActive: { backgroundColor: theme.colors.orange },
+  filterText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: theme.colors.secondary,
+  },
+  filterTextActive: { color: '#FFFFFF', fontWeight: '800' },
+
+  /* Product card */
+  card: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.lg,
+    padding: 14,
+    marginBottom: 12,
+    ...theme.shadow.card,
+  },
+  cardTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  thumb: {
+    width: 72,
+    height: 72,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: theme.colors.imageBg,
+  },
+  thumbImage: { width: '100%', height: '100%' },
+  imagePlaceholder: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.imageBg,
+  },
+  thumbInitial: {
+    fontSize: 24,
+    fontWeight: '900',
+    color: theme.colors.muted,
+  },
+  info: { flex: 1, minWidth: 0 },
+  productTitle: {
+    color: theme.colors.text,
+    fontSize: 14,
+    fontWeight: '800',
+    lineHeight: 18,
+  },
+  price: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: theme.colors.price,
+    marginTop: 4,
+  },
+  meta: {
+    fontSize: 11,
+    color: theme.colors.secondary,
+    marginTop: 4,
+  },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: theme.radius.pill,
+    alignSelf: 'flex-start',
+  },
+  statusText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+  },
+
+  /* Rejection */
+  rejection: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: theme.radius.md,
+    backgroundColor: '#FFEDEC',
+  },
+  rejectionTitle: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: theme.colors.danger,
+    marginBottom: 4,
+  },
+  rejectionText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: theme.colors.text,
+  },
+
+  /* Actions */
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    borderTopWidth: 1,
+    borderTopColor: theme.colors.hairline,
+    marginTop: 12,
+    paddingTop: 12,
+    alignItems: 'center',
+  },
+  action: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.orangeSoft,
+  },
+  actionText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: theme.colors.orangeDark,
+  },
+  deleteAction: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: theme.radius.pill,
+    backgroundColor: '#FFF5F5',
+    borderWidth: 1,
+    borderColor: theme.colors.danger,
+  },
+  deleteText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: theme.colors.danger,
+  },
+
+  /* Empty */
+  empty: {
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.lg,
+    padding: 22,
+    alignItems: 'center',
+    marginTop: 10,
+    ...theme.shadow.card,
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: theme.colors.text,
+    marginBottom: 7,
+    textAlign: 'center',
+  },
+  muted: {
+    fontSize: 12,
+    color: theme.colors.secondary,
+    textAlign: 'center',
+    lineHeight: 18,
+    maxWidth: 300,
+  },
+  primary: {
+    backgroundColor: theme.colors.orange,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+    borderRadius: theme.radius.pill,
+    marginTop: 16,
+  },
+  primaryText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '900',
+  },
 });

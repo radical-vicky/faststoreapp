@@ -1,7 +1,10 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -11,7 +14,6 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
@@ -25,12 +27,22 @@ type Category = { id: string; name: string };
 type SelectedMedia = ImagePicker.ImagePickerAsset;
 
 function notify(title: string, message: string) {
-  if (Platform.OS === 'web') {
-    window.alert(`${title}\n\n${message}`);
-  } else {
-    Alert.alert(title, message);
-  }
+  if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
+  else Alert.alert(title, message);
 }
+
+const conditions = [
+  { value: 'new', label: 'Brand new' },
+  { value: 'like_new', label: 'Like new' },
+  { value: 'used', label: 'Used' },
+  { value: 'refurbished', label: 'Refurbished' },
+];
+
+const fulfillmentOptions = [
+  { value: 'both' as const, label: 'Delivery & pickup' },
+  { value: 'delivery' as const, label: 'Delivery only' },
+  { value: 'pickup' as const, label: 'Pickup only' },
+];
 
 export default function SellScreen() {
   const { session, isLoading: authLoading } = useAuth();
@@ -63,6 +75,9 @@ export default function SellScreen() {
   const [locationLongitude, setLocationLongitude] = useState<number | null>(null);
   const [fulfillmentMethod, setFulfillmentMethod] = useState<'delivery' | 'pickup' | 'both'>('both');
   const [negotiable, setNegotiable] = useState(false);
+
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
+  const [moreDetailsOpen, setMoreDetailsOpen] = useState(false);
 
   const loadScreen = useCallback(async () => {
     try {
@@ -338,7 +353,7 @@ export default function SellScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.center}>
+      <SafeAreaView style={styles.center} edges={['top']}>
         <ActivityIndicator size="large" color={theme.colors.orange} />
         <Text style={styles.helper}>Preparing your selling account...</Text>
       </SafeAreaView>
@@ -370,578 +385,649 @@ export default function SellScreen() {
         ? '/seller/verification'
         : '/seller/subscription';
 
+    const restrictionIcon = !isSeller
+      ? 'storefront-outline'
+      : !verified
+        ? 'shield-checkmark-outline'
+        : 'card-outline';
+
     return (
-      <SafeAreaView style={styles.center}>
-        <View style={styles.restrictedIcon}>
-          <Text style={styles.restrictedIconText}>FS</Text>
+      <SafeAreaView style={styles.restrictedSafe} edges={['top']}>
+        <View style={styles.restrictedContent}>
+          <View style={styles.restrictedIcon}>
+            <Ionicons name={restrictionIcon as any} size={32} color={theme.colors.orangeDark} />
+          </View>
+
+          <Text style={styles.restrictedTitle}>{restrictionTitle}</Text>
+
+          <Text style={styles.restrictedHelper}>
+            {restrictionMessage}
+            {subscriptionExpiry && subscriptionActive
+              ? ` Your subscription expires on ${new Date(subscriptionExpiry).toLocaleDateString('en-KE')}.`
+              : ''}
+          </Text>
+
+          <Pressable
+            style={styles.restrictedButton}
+            onPress={() => router.push(restrictionRoute as Href)}
+          >
+            <Text style={styles.restrictedButtonText}>{restrictionAction}</Text>
+          </Pressable>
         </View>
-
-        <Text style={styles.restrictedTitle}>{restrictionTitle}</Text>
-
-        <Text style={styles.helper}>
-          {restrictionMessage}
-          {subscriptionExpiry && subscriptionActive
-            ? ` Your subscription expires on ${new Date(subscriptionExpiry).toLocaleDateString('en-KE')}.`
-            : ''}
-        </Text>
-
-        <Pressable
-          style={styles.primaryButton}
-          onPress={() => router.push(restrictionRoute as Href)}
-        >
-          <Text style={styles.primaryButtonText}>{restrictionAction}</Text>
-        </Pressable>
       </SafeAreaView>
     );
   }
 
+  const selectedCategoryName =
+    categories.find((c) => c.id === selectedCategory)?.name || 'Select Category';
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      {/* Dark SnapTube header */}
-      <View style={styles.headerStrip}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.eyebrow}>SELL ON FAST STORE</Text>
-          <Text style={styles.heading}>List a product</Text>
-          <Text style={styles.subtitle}>Reach customers across Kenya.</Text>
-        </View>
-        <View style={styles.headerMark}>
-          <Text style={styles.headerMarkText}>FS</Text>
-        </View>
+      {/* Header */}
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => router.push('/(tabs)' as Href)}
+          style={styles.backButton}
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={22} color={theme.colors.text} />
+        </Pressable>
+        <Text style={styles.headerTitle}>Add New Item</Text>
       </View>
 
-      <ScrollView
-        style={styles.container}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <View style={styles.approvalNotice}>
-          <Text style={styles.approvalTitle}>Listing review</Text>
-          <Text style={styles.approvalText}>
-            Every new product is reviewed by our team before appearing publicly.
-          </Text>
-        </View>
-
-        <Text style={styles.sectionTitle}>Product photos and videos</Text>
-        <Text style={styles.helperLeft}>
-          Add up to 8 photos or videos. Clear product photos help buyers.
-        </Text>
-
         <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.mediaList}
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          {media.map((item, index) => (
-            <View key={`${item.uri}-${index}`} style={styles.mediaItem}>
-              <Image source={{ uri: item.uri }} style={styles.mediaImage} contentFit="cover" />
-              <Pressable style={styles.removeMedia} onPress={() => removeMedia(index)}>
-                <Text style={styles.removeMediaText}>×</Text>
-              </Pressable>
-              {item.type === 'video' && (
-                <View style={styles.mediaType}>
-                  <Text style={styles.mediaTypeText}>VIDEO</Text>
-                </View>
-              )}
-            </View>
-          ))}
-
-          {media.length < 8 && (
-            <Pressable style={styles.addMedia} onPress={chooseMedia}>
-              <Text style={styles.addMediaPlus}>+</Text>
-              <Text style={styles.addMediaText}>Add media</Text>
-            </Pressable>
-          )}
-        </ScrollView>
-
-        <Text style={styles.sectionTitle}>Product information</Text>
-
-        <Text style={styles.label}>Product title *</Text>
-        <TextInput
-          value={title}
-          onChangeText={setTitle}
-          placeholder="e.g. Samsung Galaxy A55"
-          placeholderTextColor={theme.colors.muted}
-          style={styles.input}
-          maxLength={100}
-        />
-
-        <Text style={styles.label}>Category *</Text>
-        <View style={styles.categoryGrid}>
-          {categories.map((category) => {
-            const active = selectedCategory === category.id;
-            return (
-              <Pressable
-                key={category.id}
-                onPress={() => setSelectedCategory(category.id)}
-                style={[styles.categoryOption, active && styles.categoryOptionActive]}
-              >
-                <Text style={[styles.categoryOptionText, active && styles.categoryOptionTextActive]}>
-                  {category.name}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text style={styles.label}>Description *</Text>
-        <TextInput
-          value={description}
-          onChangeText={setDescription}
-          placeholder="Describe the product, its features and condition..."
-          placeholderTextColor={theme.colors.muted}
-          style={[styles.input, styles.descriptionInput]}
-          multiline
-          textAlignVertical="top"
-          maxLength={3000}
-        />
-
-        <Text style={styles.label}>Price (KSh) *</Text>
-        <TextInput
-          value={price}
-          onChangeText={setPrice}
-          placeholder="Enter your price"
-          placeholderTextColor={theme.colors.muted}
-          style={styles.input}
-          keyboardType="decimal-pad"
-        />
-
-        <Text style={styles.label}>Product condition *</Text>
-        <View style={styles.conditionRow}>
-          {[
-            { value: 'new', label: 'Brand new' },
-            { value: 'like_new', label: 'Like new' },
-            { value: 'used', label: 'Used' },
-            { value: 'refurbished', label: 'Refurbished' },
-          ].map((item) => {
-            const active = condition === item.value;
-            return (
-              <Pressable
-                key={item.value}
-                onPress={() => setCondition(item.value)}
-                style={[styles.conditionOption, active && styles.conditionOptionActive]}
-              >
-                <Text style={[styles.conditionText, active && styles.conditionTextActive]}>
-                  {item.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <Text style={styles.label}>Quantity available *</Text>
-        <TextInput
-          value={quantity}
-          onChangeText={setQuantity}
-          placeholder="1"
-          placeholderTextColor={theme.colors.muted}
-          style={styles.input}
-          keyboardType="number-pad"
-        />
-
-        <View style={styles.switchRow}>
-          <View style={styles.switchText}>
-            <Text style={styles.labelNoMargin}>Price negotiable</Text>
-            <Text style={styles.helperLeft}>Allow buyers to negotiate the price.</Text>
-          </View>
-          <Switch
-            value={negotiable}
-            onValueChange={setNegotiable}
-            trackColor={{ false: theme.colors.border, true: theme.colors.orange }}
-            thumbColor="#FFFFFF"
-          />
-        </View>
-
-        <Text style={styles.sectionTitle}>Product location</Text>
-
-        <Text style={styles.label}>County *</Text>
-        <TextInput
-          value={county}
-          onChangeText={setCounty}
-          placeholder="e.g. Nairobi"
-          placeholderTextColor={theme.colors.muted}
-          style={styles.input}
-        />
-
-        <Text style={styles.label}>Town *</Text>
-        <TextInput
-          value={town}
-          onChangeText={setTown}
-          placeholder="e.g. Westlands"
-          placeholderTextColor={theme.colors.muted}
-          style={styles.input}
-        />
-
-        <Text style={styles.label}>Specific location</Text>
-        <TextInput
-          value={specificLocation}
-          onChangeText={setSpecificLocation}
-          placeholder="Estate, street or nearby landmark (optional)"
-          placeholderTextColor={theme.colors.muted}
-          style={styles.input}
-        />
-
-        <View style={styles.mapLocationPanel}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.mapLocationTitle}>Approximate map location</Text>
-            <Text style={styles.mapLocationDescription}>
-              {locationLatitude !== null && locationLongitude !== null
-                ? 'Map location selected. Your exact home address is not required.'
-                : 'Choose the general area where buyers can collect or receive the product.'}
-            </Text>
-          </View>
-
-          <Pressable
-            style={styles.mapLocationButton}
-            onPress={() =>
-              router.push({
-                pathname: '/seller/location-picker',
-                params: {
-                  latitude: locationLatitude === null ? '' : String(locationLatitude),
-                  longitude: locationLongitude === null ? '' : String(locationLongitude),
-                },
-              } as Href)
-            }
-          >
-            <Text style={styles.mapLocationButtonText}>
-              {locationLatitude !== null ? 'Change map location' : 'Choose on map'}
-            </Text>
+          {/* Upload block */}
+          <Pressable style={styles.uploadBlock} onPress={chooseMedia}>
+            <Ionicons
+              name="cloud-upload-outline"
+              size={30}
+              color={theme.colors.secondary}
+            />
+            <Text style={styles.uploadTitle}>Upload Photos</Text>
+            <Text style={styles.uploadHint}>(JPG, PNG, WebP)</Text>
           </Pressable>
-        </View>
 
-        {locationLatitude !== null && locationLongitude !== null && (
-          <Text style={styles.coordinatesText}>
-            Selected coordinates: {locationLatitude.toFixed(5)}, {locationLongitude.toFixed(5)}
-          </Text>
-        )}
+          {/* Uploaded media previews */}
+          {media.length > 0 && (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.mediaStrip}
+            >
+              {media.map((item, index) => (
+                <View key={`${item.uri}-${index}`} style={styles.mediaItem}>
+                  <Image source={{ uri: item.uri }} style={styles.mediaImage} />
+                  <Pressable
+                    style={styles.removeMedia}
+                    onPress={() => removeMedia(index)}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="close" size={14} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+              ))}
+            </ScrollView>
+          )}
 
-        <Text style={styles.sectionTitle}>Delivery and collection</Text>
-        <Text style={styles.helperLeft}>
-          Choose how buyers can receive this product.
-        </Text>
+          {/* Item Title */}
+          <Text style={styles.label}>Item Title</Text>
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="e.g. Sofa Set"
+            placeholderTextColor={theme.colors.muted}
+            style={styles.input}
+            maxLength={100}
+          />
 
-        <View style={styles.fulfillmentOptions}>
-          {([
-            { value: 'both', label: 'Delivery and pickup' },
-            { value: 'delivery', label: 'Delivery only' },
-            { value: 'pickup', label: 'Pickup only' },
-          ] as const).map((option) => {
-            const active = fulfillmentMethod === option.value;
-            return (
+          {/* Category dropdown */}
+          <Text style={styles.label}>Category</Text>
+          <Pressable
+            style={styles.dropdown}
+            onPress={() => setCategoryMenuOpen((v) => !v)}
+          >
+            <Text
+              style={[
+                styles.dropdownText,
+                !selectedCategory && styles.dropdownPlaceholder,
+              ]}
+              numberOfLines={1}
+            >
+              {selectedCategoryName}
+            </Text>
+            <Ionicons
+              name={categoryMenuOpen ? 'chevron-up' : 'chevron-down'}
+              size={18}
+              color={theme.colors.muted}
+            />
+          </Pressable>
+
+          {categoryMenuOpen && (
+            <View style={styles.dropdownMenu}>
+              {categories.map((category) => {
+                const active = selectedCategory === category.id;
+                return (
+                  <Pressable
+                    key={category.id}
+                    onPress={() => {
+                      setSelectedCategory(category.id);
+                      setCategoryMenuOpen(false);
+                    }}
+                    style={[
+                      styles.dropdownOption,
+                      active && styles.dropdownOptionActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.dropdownOptionText,
+                        active && styles.dropdownOptionTextActive,
+                      ]}
+                    >
+                      {category.name}
+                    </Text>
+                    {active && (
+                      <Ionicons
+                        name="checkmark"
+                        size={16}
+                        color={theme.colors.orangeDark}
+                      />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
+
+          {/* Price */}
+          <Text style={styles.label}>Price (KSh)</Text>
+          <TextInput
+            value={price}
+            onChangeText={setPrice}
+            placeholder="Enter Price"
+            placeholderTextColor={theme.colors.muted}
+            style={styles.input}
+            keyboardType="decimal-pad"
+          />
+
+          {/* More details — collapsible */}
+          <Pressable
+            style={styles.moreDetailsToggle}
+            onPress={() => setMoreDetailsOpen((v) => !v)}
+          >
+            <Text style={styles.moreDetailsText}>
+              {moreDetailsOpen ? 'Hide details' : 'More details (required)'}
+            </Text>
+            <Ionicons
+              name={moreDetailsOpen ? 'chevron-up' : 'chevron-down'}
+              size={16}
+              color={theme.colors.orangeDark}
+            />
+          </Pressable>
+
+          {moreDetailsOpen && (
+            <>
+              {/* Description */}
+              <Text style={styles.label}>Description</Text>
+              <TextInput
+                value={description}
+                onChangeText={setDescription}
+                placeholder="Describe the product, its features and condition..."
+                placeholderTextColor={theme.colors.muted}
+                style={[styles.input, styles.descriptionInput]}
+                multiline
+                textAlignVertical="top"
+                maxLength={3000}
+              />
+
+              {/* Condition */}
+              <Text style={styles.label}>Condition</Text>
+              <View style={styles.chipGrid}>
+                {conditions.map((item) => {
+                  const active = condition === item.value;
+                  return (
+                    <Pressable
+                      key={item.value}
+                      onPress={() => setCondition(item.value)}
+                      style={[styles.chip, active && styles.chipActive]}
+                    >
+                      <Text
+                        style={[styles.chipText, active && styles.chipTextActive]}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              {/* Quantity + negotiable */}
+              <View style={styles.row}>
+                <View style={styles.rowField}>
+                  <Text style={styles.label}>Quantity</Text>
+                  <TextInput
+                    value={quantity}
+                    onChangeText={setQuantity}
+                    placeholder="1"
+                    placeholderTextColor={theme.colors.muted}
+                    style={styles.input}
+                    keyboardType="number-pad"
+                  />
+                </View>
+
+                <View style={styles.rowField}>
+                  <Text style={styles.label}>Negotiable</Text>
+                  <View style={styles.switchWrap}>
+                    <Switch
+                      value={negotiable}
+                      onValueChange={setNegotiable}
+                      trackColor={{ false: theme.colors.border, true: theme.colors.orange }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+                </View>
+              </View>
+
+              {/* Location */}
+              <Text style={styles.label}>County</Text>
+              <TextInput
+                value={county}
+                onChangeText={setCounty}
+                placeholder="e.g. Nairobi"
+                placeholderTextColor={theme.colors.muted}
+                style={styles.input}
+              />
+
+              <Text style={styles.label}>Town</Text>
+              <TextInput
+                value={town}
+                onChangeText={setTown}
+                placeholder="e.g. Westlands"
+                placeholderTextColor={theme.colors.muted}
+                style={styles.input}
+              />
+
+              <Text style={styles.label}>Specific location (optional)</Text>
+              <TextInput
+                value={specificLocation}
+                onChangeText={setSpecificLocation}
+                placeholder="Estate, street or nearby landmark"
+                placeholderTextColor={theme.colors.muted}
+                style={styles.input}
+              />
+
               <Pressable
-                key={option.value}
-                onPress={() => setFulfillmentMethod(option.value)}
-                style={[styles.fulfillmentOption, active && styles.fulfillmentOptionActive]}
+                style={styles.mapButton}
+                onPress={() =>
+                  router.push({
+                    pathname: '/seller/location-picker',
+                    params: {
+                      latitude: locationLatitude === null ? '' : String(locationLatitude),
+                      longitude: locationLongitude === null ? '' : String(locationLongitude),
+                    },
+                  } as Href)
+                }
               >
+                <Ionicons
+                  name="map-outline"
+                  size={16}
+                  color={locationLatitude !== null ? theme.colors.green : theme.colors.orangeDark}
+                />
                 <Text
                   style={[
-                    styles.fulfillmentOptionText,
-                    active && styles.fulfillmentOptionTextActive,
+                    styles.mapButtonText,
+                    locationLatitude !== null && { color: theme.colors.green },
                   ]}
                 >
-                  {option.label}
+                  {locationLatitude !== null
+                    ? `Location set (${locationLatitude.toFixed(4)}, ${locationLongitude?.toFixed(4)})`
+                    : 'Choose on map'}
                 </Text>
               </Pressable>
-            );
-          })}
-        </View>
 
-        <View style={styles.bottomNotice}>
-          <Text style={styles.bottomNoticeTitle}>Buyer payments</Text>
-          <Text style={styles.bottomNoticeText}>
-            Buyers contact you directly to arrange payment. Fast Store does not collect product payments.
-          </Text>
-        </View>
-
-        <Pressable
-          style={[styles.primaryButton, submitting && styles.disabledButton]}
-          disabled={submitting}
-          onPress={submitListing}
-        >
-          {submitting ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={styles.primaryButtonText}>Submit product for approval</Text>
+              {/* Fulfilment */}
+              <Text style={styles.label}>Delivery and collection</Text>
+              <View style={styles.chipGrid}>
+                {fulfillmentOptions.map((option) => {
+                  const active = fulfillmentMethod === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => setFulfillmentMethod(option.value)}
+                      style={[styles.chip, active && styles.chipActive]}
+                    >
+                      <Text
+                        style={[styles.chipText, active && styles.chipTextActive]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </>
           )}
-        </Pressable>
 
-        <Text style={styles.footerText}>
-          Your listing will become visible after admin approval.
-        </Text>
-      </ScrollView>
+          {/* Publish button */}
+          <Pressable
+            style={[styles.publishButton, submitting && styles.disabledButton]}
+            disabled={submitting}
+            onPress={submitListing}
+          >
+            {submitting ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.publishButtonText}>Publish Listing</Text>
+            )}
+          </Pressable>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: theme.colors.background },
-  container: { flex: 1 },
-  headerStrip: {
+  flex: { flex: 1 },
+
+  /* Header */
+  header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingTop: 12,
-    paddingBottom: 14,
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    backgroundColor: theme.colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: theme.colors.hairline,
   },
-  eyebrow: {
-    color: theme.colors.orange,
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 1.2,
-  },
-  heading: {
-    color: theme.colors.text,
-    fontSize: 24,
-    fontWeight: '900',
-    marginTop: 4,
-    letterSpacing: -0.6,
-  },
-  subtitle: { color: theme.colors.secondary, fontSize: 12, marginTop: 4 },
-  headerMark: {
-    height: 48,
-    width: 48,
-    backgroundColor: theme.colors.orange,
+  backButton: {
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerMarkText: { color: '#FFFFFF', fontWeight: '900', fontSize: 17 },
+  headerTitle: {
+    color: theme.colors.text,
+    fontSize: 20,
+    fontWeight: '900',
+    letterSpacing: -0.4,
+  },
+
   content: {
     paddingHorizontal: 18,
     paddingTop: 16,
     paddingBottom: 60,
-    maxWidth: 850,
     width: '100%',
+    maxWidth: 760,
     alignSelf: 'center',
   },
-  center: {
-    flex: 1,
-    backgroundColor: theme.colors.background,
+
+  /* Upload block */
+  uploadBlock: {
+    minHeight: 150,
+    borderRadius: theme.radius.md,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 28,
+    gap: 4,
+    marginBottom: 16,
   },
-  approvalNotice: {
-    padding: 14,
-    backgroundColor: theme.colors.orangeTint,
+  uploadTitle: {
+    color: theme.colors.text,
+    fontSize: 14,
+    fontWeight: '800',
+    marginTop: 6,
+  },
+  uploadHint: {
+    color: theme.colors.muted,
+    fontSize: 11,
+  },
+
+  mediaStrip: { gap: 8, paddingBottom: 16 },
+  mediaItem: {
+    width: 90,
+    height: 90,
+    borderRadius: theme.radius.md,
+    overflow: 'hidden',
+    backgroundColor: theme.colors.imageBg,
+    position: 'relative',
+  },
+  mediaImage: { width: '100%', height: '100%' },
+  removeMedia: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  /* Labels + inputs */
+  label: {
+    color: theme.colors.text,
+    fontSize: 12,
+    fontWeight: '800',
+    marginBottom: 6,
+    marginTop: 14,
+  },
+  input: {
+    minHeight: 50,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.md,
     borderWidth: 1,
     borderColor: theme.colors.border,
-    marginBottom: 8,
-  },
-  approvalTitle: { color: theme.colors.orange, fontSize: 13, fontWeight: '900' },
-  approvalText: {
-    color: theme.colors.secondary,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 5,
-  },
-  sectionTitle: {
+    paddingHorizontal: 14,
     color: theme.colors.text,
-    fontSize: 16,
+    fontSize: 14,
+  },
+  descriptionInput: {
+    minHeight: 100,
+    paddingTop: 12,
+    paddingBottom: 12,
+  },
+
+  /* Category dropdown */
+  dropdown: {
+    minHeight: 50,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    paddingHorizontal: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dropdownText: {
+    flex: 1,
+    color: theme.colors.text,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  dropdownPlaceholder: {
+    color: theme.colors.muted,
+    fontWeight: '500',
+  },
+  dropdownMenu: {
+    marginTop: 6,
+    backgroundColor: theme.colors.surface,
+    borderRadius: theme.radius.md,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    overflow: 'hidden',
+  },
+  dropdownOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.hairline,
+  },
+  dropdownOptionActive: { backgroundColor: theme.colors.orangeSoft },
+  dropdownOptionText: {
+    color: theme.colors.text,
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
+  dropdownOptionTextActive: {
+    color: theme.colors.orangeDark,
+    fontWeight: '800',
+  },
+
+  /* More details toggle */
+  moreDetailsToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 24,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: theme.radius.md,
+    backgroundColor: theme.colors.orangeSoft,
+  },
+  moreDetailsText: {
+    color: theme.colors.orangeDark,
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+
+  /* Chip grid */
+  chipGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.elevatedHigh,
+  },
+  chipActive: { backgroundColor: theme.colors.orange },
+  chipText: {
+    color: theme.colors.secondary,
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  chipTextActive: { color: '#FFFFFF', fontWeight: '800' },
+
+  /* Row */
+  row: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 4,
+  },
+  rowField: { flex: 1 },
+  switchWrap: {
+    minHeight: 50,
+    justifyContent: 'center',
+    paddingLeft: 4,
+  },
+
+  mapButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    alignSelf: 'flex-start',
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.orangeSoft,
+  },
+  mapButtonText: {
+    color: theme.colors.orangeDark,
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+
+  /* Publish button */
+  publishButton: {
+    minHeight: 54,
+    borderRadius: theme.radius.pill,
+    backgroundColor: theme.colors.orange,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 24,
+  },
+  publishButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
     fontWeight: '900',
-    marginTop: 22,
-    marginBottom: 12,
+  },
+  disabledButton: { opacity: 0.6 },
+
+  /* Loading + restricted */
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: theme.colors.background,
+    padding: 28,
   },
   helper: {
     color: theme.colors.secondary,
     fontSize: 12,
     textAlign: 'center',
     marginTop: 12,
-    lineHeight: 19,
   },
-  helperLeft: { color: theme.colors.secondary, fontSize: 11, lineHeight: 18, marginTop: 3 },
-  mediaList: { gap: 10, paddingVertical: 12 },
-  mediaItem: {
-    width: 104,
-    height: 104,
-    position: 'relative',
-    overflow: 'hidden',
-    backgroundColor: theme.colors.imageBg,
-  },
-  mediaImage: { width: '100%', height: '100%' },
-  removeMedia: {
-    position: 'absolute',
-    top: 5,
-    right: 5,
-    height: 24,
-    width: 24,
-    borderRadius: theme.radius.circle,
-    backgroundColor: theme.colors.overlay,
+  restrictedSafe: { flex: 1, backgroundColor: theme.colors.background },
+  restrictedContent: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  removeMediaText: { color: '#FFFFFF', fontSize: 18, lineHeight: 20 },
-  mediaType: {
-    position: 'absolute',
-    bottom: 5,
-    left: 5,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-  },
-  mediaTypeText: { color: '#FFFFFF', fontSize: 8, fontWeight: '900' },
-  addMedia: {
-    width: 104,
-    height: 104,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: theme.colors.orange,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: theme.colors.surface,
-  },
-  addMediaPlus: { color: theme.colors.orange, fontSize: 29, fontWeight: '400' },
-  addMediaText: {
-    color: theme.colors.orange,
-    fontSize: 10,
-    fontWeight: '800',
-    marginTop: 3,
-  },
-  label: {
-    color: theme.colors.text,
-    fontSize: 11,
-    fontWeight: '800',
-    marginTop: 16,
-    marginBottom: 8,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  labelNoMargin: { color: theme.colors.text, fontSize: 12, fontWeight: '800' },
-  input: {
-    minHeight: 48,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    paddingHorizontal: 13,
-    color: theme.colors.text,
-    fontSize: 13,
-    borderRadius: theme.radius.md,
-  },
-  descriptionInput: { minHeight: 120, paddingTop: 12 },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  categoryOption: {
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-  },
-  categoryOptionActive: {
-    backgroundColor: theme.colors.orange,
-    borderColor: theme.colors.orange,
-  },
-  categoryOptionText: { color: theme.colors.secondary, fontSize: 11, fontWeight: '800' },
-  categoryOptionTextActive: { color: '#FFFFFF' },
-  conditionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  conditionOption: {
-    paddingHorizontal: 11,
-    paddingVertical: 10,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-  },
-  conditionOptionActive: {
-    borderColor: theme.colors.orange,
-    backgroundColor: theme.colors.orangeTint,
-  },
-  conditionText: { color: theme.colors.secondary, fontSize: 10, fontWeight: '800' },
-  conditionTextActive: { color: theme.colors.orange },
-  switchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.hairline,
-  },
-  switchText: { flex: 1 },
-  mapLocationPanel: {
-    marginTop: 15,
-    padding: 14,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.hairline,
-    gap: 12,
-  },
-  mapLocationTitle: { color: theme.colors.text, fontSize: 13, fontWeight: '900' },
-  mapLocationDescription: {
-    color: theme.colors.secondary,
-    fontSize: 11,
-    lineHeight: 18,
-    marginTop: 5,
-  },
-  mapLocationButton: {
-    backgroundColor: theme.colors.orange,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    alignItems: 'center',
-    borderRadius: theme.radius.md,
-  },
-  mapLocationButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '900' },
-  coordinatesText: { color: theme.colors.green, fontSize: 11, marginTop: 8 },
-  fulfillmentOptions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
-  fulfillmentOption: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: theme.colors.surface,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.md,
-  },
-  fulfillmentOptionActive: {
-    backgroundColor: theme.colors.orangeTint,
-    borderColor: theme.colors.orange,
-  },
-  fulfillmentOptionText: { color: theme.colors.secondary, fontSize: 11, fontWeight: '800' },
-  fulfillmentOptionTextActive: { color: theme.colors.orange },
-  bottomNotice: {
-    backgroundColor: theme.colors.orangeTint,
-    padding: 14,
-    marginTop: 24,
-    borderLeftWidth: 3,
-    borderLeftColor: theme.colors.orange,
-  },
-  bottomNoticeTitle: { color: theme.colors.orange, fontWeight: '900', fontSize: 12 },
-  bottomNoticeText: {
-    color: theme.colors.secondary,
-    fontSize: 11,
-    lineHeight: 18,
-    marginTop: 5,
-  },
-  primaryButton: {
-    backgroundColor: theme.colors.orange,
-    minHeight: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 22,
-    paddingHorizontal: 16,
-    borderRadius: theme.radius.md,
-  },
-  primaryButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
-  disabledButton: { opacity: 0.65 },
-  footerText: {
-    color: theme.colors.muted,
-    textAlign: 'center',
-    fontSize: 10,
-    marginTop: 12,
+    padding: 28,
   },
   restrictedIcon: {
-    width: 64,
-    height: 64,
-    backgroundColor: theme.colors.orange,
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: theme.colors.orangeSoft,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 20,
+    marginBottom: 22,
   },
-  restrictedIconText: { color: '#FFFFFF', fontSize: 23, fontWeight: '900' },
   restrictedTitle: {
     color: theme.colors.text,
-    fontSize: 20,
+    fontSize: 21,
     fontWeight: '900',
     textAlign: 'center',
+    letterSpacing: -0.3,
+  },
+  restrictedHelper: {
+    color: theme.colors.secondary,
+    fontSize: 13,
+    lineHeight: 20,
+    textAlign: 'center',
+    marginTop: 10,
+    maxWidth: 360,
+  },
+  restrictedButton: {
+    backgroundColor: theme.colors.orange,
+    paddingVertical: 14,
+    paddingHorizontal: 28,
+    borderRadius: theme.radius.pill,
+    marginTop: 24,
+  },
+  restrictedButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '900',
   },
 });

@@ -27,24 +27,40 @@ export default function LocationMap({
       height: 100%;
       overflow: hidden;
     }
-    body { font-family: Arial, sans-serif; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif; background: #F2F2F5; }
     .hint {
       position: absolute;
       top: 12px;
       left: 12px;
       right: 12px;
       z-index: 2;
-      background: white;
-      color: #24211e;
+      background: #FFFFFF;
+      color: #141416;
       padding: 11px 14px;
-      border-radius: 8px;
+      border-radius: 12px;
       font-size: 13px;
-      box-shadow: 0 2px 8px #0002;
+      font-weight: 600;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+      border: 1px solid #E8E8EE;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .hint-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 4px;
+      background: #FF7A1A;
+      flex-shrink: 0;
+    }
+    .maplibregl-ctrl-attrib {
+      font-size: 10px;
+      background: rgba(255,255,255,0.85) !important;
     }
   </style>
 </head>
 <body>
-  <div class="hint">Tap the map to choose the approximate public location.</div>
+  <div class="hint"><span class="hint-dot"></span>Tap the map to choose the approximate public location.</div>
   <div id="map"></div>
 
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -62,7 +78,7 @@ export default function LocationMap({
 
     map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
 
-    let marker = new maplibregl.Marker({ color: '#FF861F' })
+    let marker = new maplibregl.Marker({ color: '#FF7A1A' })
       .setLngLat([initialLongitude, initialLatitude])
       .addTo(map);
 
@@ -119,11 +135,18 @@ const styles = StyleSheet.create({
   container: {
     height: 390,
     overflow: 'hidden',
-    borderRadius: 12,
-    backgroundColor: '#F1EEE8',
+    borderRadius: 20,
+    backgroundColor: '#F2F2F5',
+    borderWidth: 1,
+    borderColor: '#E8E8EE',
+    shadowColor: '#000',
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 2,
   },
   map: {
     flex: 1,
-    backgroundColor: '#F1EEE8',
+    backgroundColor: '#F2F2F5',
   },
 });
