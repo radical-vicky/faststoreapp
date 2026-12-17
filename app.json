@@ -4,7 +4,7 @@
                  "slug":  "fast-store",
                  "version":  "1.0.0",
                  "orientation":  "portrait",
-                 "icon":  "./assets/images/icon.png",
+                 "icon":  "./assets/images/splash-icon.png",
                  "scheme":  "faststore",
                  "userInterfaceStyle":  "light",
                  "ios":  {
@@ -22,7 +22,7 @@
                              },
                  "web":  {
                              "output":  "server",
-                             "favicon":  "./assets/images/favicon.png"
+                             "favicon":  "./assets/images/splash-icon.png"
                          },
                  "plugins":  [
                                  "expo-router",
